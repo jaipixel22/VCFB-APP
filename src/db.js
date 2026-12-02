@@ -1,8 +1,15 @@
 import * as SQLite from "expo-sqlite";
 
 let databasePromise = null;
+let writeQueue = Promise.resolve();
 
-async function getDatabase() {
+function enqueueWrite(task) {
+  const run = writeQueue.then(task, task);
+  writeQueue = run.catch(() => {});
+  return run;
+}
+
+export async function getDatabase() {
   if (!databasePromise) {
     databasePromise = SQLite.openDatabaseAsync("victory-box.db").then(async (database) => {
       await database.execAsync(`
@@ -16,27 +23,41 @@ async function getDatabase() {
         );
       `);
       return database;
+    }).catch((error) => {
+      databasePromise = null;
+      throw error;
     });
   }
   return databasePromise;
 }
 
-async function getSetting(key) {
+export const initDb = getDatabase;
+
+export async function getSetting(key) {
   const database = await getDatabase();
   const row = await database.getFirstAsync("SELECT value FROM app_settings WHERE key = ?", key);
   return row ? row.value : null;
 }
 
-async function setSetting(key, value) {
-  const database = await getDatabase();
-  await database.runAsync(
-    "INSERT OR REPLACE INTO app_settings (key, value) VALUES (?, ?)",
-    key,
-    String(value),
-  );
+export async function setSetting(key, value) {
+  return enqueueWrite(async () => {
+    const database = await getDatabase();
+    await database.runAsync(
+      "INSERT OR REPLACE INTO app_settings (key, value) VALUES (?, ?)",
+      key,
+      String(value),
+    );
+  });
 }
 
-async function loadRawState() {
+export async function deleteSetting(key) {
+  return enqueueWrite(async () => {
+    const database = await getDatabase();
+    await database.runAsync("DELETE FROM app_settings WHERE key = ?", key);
+  });
+}
+
+export async function loadRawState() {
   const database = await getDatabase();
   const row = await database.getFirstAsync("SELECT value FROM app_state WHERE key = ?", "state");
   if (!row) return null;
@@ -47,19 +68,16 @@ async function loadRawState() {
   }
 }
 
-async function saveRawState(value) {
-  const database = await getDatabase();
-  await database.runAsync(
-    "INSERT OR REPLACE INTO app_state (key, value) VALUES (?, ?)",
-    "state",
-    JSON.stringify(value),
-  );
+export async function saveRawState(value) {
+  const serialized = JSON.stringify(value);
+  return enqueueWrite(async () => {
+    const database = await getDatabase();
+    await database.withTransactionAsync(async () => {
+      await database.runAsync(
+        "INSERT OR REPLACE INTO app_state (key, value) VALUES (?, ?)",
+        "state",
+        serialized,
+      );
+    });
+  });
 }
-
-module.exports = {
-  getSetting,
-  initDb: getDatabase,
-  loadRawState,
-  saveRawState,
-  setSetting,
-};

@@ -1,5 +1,5 @@
 import React from "react";
-import { StyleSheet, Text, View } from "react-native";
+import { Text, View } from "react-native";
 import { Badge, Button, Card, StylesContext } from "./ui.js";
 
 const { formatDate, formatMoney, initials } = require("../format.js");
@@ -48,6 +48,9 @@ export function PersonCard({ row, state, compact, onPayment, onEdit, onDelete })
           </Text>
         </View>
       </View>
+      {row.notas && !compact ? (
+        <Text style={[styles.muted, styles.small]} numberOfLines={2}>{row.notas}</Text>
+      ) : null}
       <View style={styles.rowBetween}>
         <Badge label={badge.label} tone={badge.tone} />
         <Text style={[styles.muted, styles.small, { flex: 1, textAlign: "right" }]} numberOfLines={2}>
@@ -69,7 +72,7 @@ export function PersonCard({ row, state, compact, onPayment, onEdit, onDelete })
   );
 }
 
-export function PaymentCard({ payment, state, withDelete, onDelete }) {
+export function PaymentCard({ payment, state, withActions, onEdit, onDelete }) {
   const styles = useStyles();
   const athlete = (state.athletes || []).find((item) => String(item.id) === String(payment.athleteId));
   const plan = (state.plans || []).find((item) => String(item.id) === String(payment.planId));
@@ -90,9 +93,10 @@ export function PaymentCard({ payment, state, withDelete, onDelete }) {
           {formatMoney(payment.monto)}
         </Text>
       </View>
-      {withDelete ? (
+      {withActions ? (
         <View style={styles.wrap}>
-          <Button label="Eliminar" variant="danger" small onPress={() => onDelete(payment)} />
+          {onEdit ? <Button label="Editar" variant="ghost" small onPress={() => onEdit(payment)} /> : null}
+          {onDelete ? <Button label="Eliminar" variant="danger" small onPress={() => onDelete(payment)} /> : null}
         </View>
       ) : null}
     </Card>
@@ -129,10 +133,12 @@ export function WodCard({ wod, onEdit, onDelete }) {
         {wod.pinned ? <Badge label="Anclado" tone="warm" /> : null}
       </View>
       <Text style={styles.text}>{wod.descripcion}</Text>
-      <View style={styles.wrap}>
-        <Button label="Editar" variant="ghost" small onPress={() => onEdit(wod)} />
-        <Button label="Eliminar" variant="danger" small onPress={() => onDelete(wod)} />
-      </View>
+      {onEdit || onDelete ? (
+        <View style={styles.wrap}>
+          {onEdit ? <Button label="Editar" variant="ghost" small onPress={() => onEdit(wod)} /> : null}
+          {onDelete ? <Button label="Eliminar" variant="danger" small onPress={() => onDelete(wod)} /> : null}
+        </View>
+      ) : null}
     </Card>
   );
 }

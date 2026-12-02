@@ -13,7 +13,14 @@ import * as DocumentPicker from "expo-document-picker";
 import { File, Paths } from "expo-file-system";
 import * as Sharing from "expo-sharing";
 import { StatusBar as ExpoStatusBar } from "expo-status-bar";
-import { AthleteDialog, PaymentDialog, PinDialog, PlanDialog, WodDialog } from "./src/components/Dialogs.js";
+import {
+  AthleteDialog,
+  BackupPasswordDialog,
+  PaymentDialog,
+  PinDialog,
+  PlanDialog,
+  WodDialog,
+} from "./src/components/Dialogs.js";
 import { Button, StylesContext, makeStyles } from "./src/components/ui.js";
 import { PinDots, PinPad } from "./src/components/PinPad.js";
 import {
@@ -24,14 +31,22 @@ import {
   WodsScreen,
 } from "./src/screens/Screens.js";
 import { palette } from "./src/theme.js";
+import * as DB from "./src/db.js";
+import * as Vault from "./src/crypto.js";
 
 const C = require("./src/core.js");
 const V = require("./src/validation.js");
-const DB = require("./src/db.js");
-const Vault = require("./src/crypto.js");
 const Seed = require("./src/seed.js");
 
 const MAX_IMPORT_BYTES = 5 * 1024 * 1024;
+const CLOSED_DIALOGS = {
+  athlete: { visible: false, initial: null },
+  payment: { visible: false, initial: null, athleteId: "" },
+  wod: { visible: false, initial: null },
+  plan: { visible: false, initial: null },
+  pin: { visible: false, mode: "create" },
+  backupPassword: { visible: false, mode: "export", pendingEnvelope: null },
+};
 const TABS = [
   { id: "home", label: "Inicio", icon: "◉" },
   { id: "athletes", label: "Atletas", icon: "👥" },
@@ -72,7 +87,7 @@ function useAppStyles(colors) {
       navItemActive: { opacity: 1 },
       navIcon: { fontSize: 17 },
       navLabel: { color: colors.text, fontSize: 10, fontWeight: "800" },
-      loading: { flex: 1, alignItems: "center", justifyContent: "center", gap: 12, backgroundColor: colors.bg },
+      loading: { flex: 1, alignItems: "center", justifyContent: "center", gap: 12, padding: 24, backgroundColor: colors.bg },
       lockWrap: { flex: 1, justifyContent: "center", padding: 20, backgroundColor: colors.bg },
       lockCard: { padding: 20, gap: 12, borderRadius: 22, backgroundColor: colors.surface, borderWidth: 1, borderColor: colors.border },
       lockTitle: { color: colors.text, fontSize: 21, fontWeight: "900", textAlign: "center" },
@@ -85,17 +100,51 @@ function useAppStyles(colors) {
 function LockScreen({ styles, pinEnabled, pinLength, onUnlock, onForgot }) {
   const [pin, setPin] = useState("");
   const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const [cooldown, setCooldown] = useState(0);
   const knownLength = pinLength || 0;
 
+  useEffect(() => {
+    let alive = true;
+    Vault.getPinLockoutSeconds().then((seconds) => {
+      if (alive && seconds > 0) setCooldown(seconds);
+    }).catch(() => {});
+    return () => { alive = false; };
+  }, []);
+
+  useEffect(() => {
+    if (cooldown <= 0) return undefined;
+    const timer = setInterval(() => {
+      setCooldown((current) => (current <= 1 ? 0 : current - 1));
+    }, 1000);
+    return () => clearInterval(timer);
+  }, [cooldown]);
+
   async function submit(candidate = pin) {
+    if (busy || cooldown > 0) return;
     if (!/^\d{4,12}$/.test(candidate)) {
-      Alert.alert("PIN inválido", "Debe tener entre 4 y 12 dígitos.");
+      setError("El PIN debe tener entre 4 y 12 dígitos.");
       return;
     }
     setBusy(true);
+    setError("");
     try {
-      await onUnlock(candidate);
-      setPin("");
+      const result = await onUnlock(candidate);
+      if (result && result.ok) {
+        setPin("");
+        setError("");
+        setCooldown(0);
+      } else {
+        setPin("");
+        if (result && result.lockedSeconds > 0) {
+          setCooldown(result.lockedSeconds);
+          setError(`Demasiados intentos fallidos. Espera ${result.lockedSeconds} s.`);
+        } else if (result && result.error) {
+          setError(result.error);
+        } else {
+          setError("PIN incorrecto.");
+        }
+      }
     } finally {
       setBusy(false);
     }
@@ -111,19 +160,27 @@ function LockScreen({ styles, pinEnabled, pinLength, onUnlock, onForgot }) {
             ? "Ingresa tu PIN para abrir los datos guardados en este teléfono."
             : "No hay una clave local disponible. Restaura la demo para volver a usar la app."}
         </Text>
+        {error || cooldown > 0 ? (
+          <View style={styles.errorBanner}>
+            <Text style={[styles.errorText, { textAlign: "center" }]}>
+              {cooldown > 0 ? `Demasiados intentos. Espera ${cooldown} s.` : error}
+            </Text>
+          </View>
+        ) : null}
         {pinEnabled ? (
           <>
             <PinDots length={knownLength || Math.max(pin.length, 4)} filled={pin.length} />
             <PinPad
               value={pin}
-              onChange={setPin}
+              onChange={(next) => { setPin(next); if (error) setError(""); }}
               maxLength={knownLength || 12}
+              disabled={busy || cooldown > 0}
               onComplete={knownLength ? (next) => submit(next) : undefined}
             />
             <Button
-              label={busy ? "Abriendo..." : "Desbloquear"}
+              label={busy ? "Abriendo..." : cooldown > 0 ? `Espera ${cooldown} s` : "Desbloquear"}
               onPress={() => submit()}
-              disabled={busy || pin.length < 4}
+              disabled={busy || cooldown > 0 || pin.length < 4}
             />
             <Button label="¿Olvidaste tu PIN?" variant="ghost" small onPress={onForgot} />
           </>
@@ -140,9 +197,13 @@ export default function App() {
   const themedColors = useMemo(() => palette(theme), [theme]);
   const styles = useAppStyles(themedColors);
   const [booting, setBooting] = useState(true);
+  const [bootError, setBootError] = useState("");
   const [state, setState] = useState(null);
   const stateRef = useRef(null);
   const rawRef = useRef(null);
+  const persistQueueRef = useRef(Promise.resolve());
+  const systemPickerActiveRef = useRef(false);
+  const [todayKey, setTodayKey] = useState(() => C.todayISO());
   const [locked, setLocked] = useState(false);
   const [encryptionEnabled, setEncryptionEnabled] = useState(false);
   const [pinEnabled, setPinEnabled] = useState(false);
@@ -150,13 +211,7 @@ export default function App() {
   const [tab, setTab] = useState("home");
   const [toast, setToast] = useState("");
   const toastTimer = useRef(null);
-  const [dialogs, setDialogs] = useState({
-    athlete: { visible: false, initial: null },
-    payment: { visible: false, athleteId: "" },
-    wod: { visible: false, initial: null },
-    plan: { visible: false, initial: null },
-    pin: { visible: false, mode: "create" },
-  });
+  const [dialogs, setDialogs] = useState(CLOSED_DIALOGS);
 
   const showToast = useCallback((message) => {
     setToast(message);
@@ -166,118 +221,151 @@ export default function App() {
 
   useEffect(() => () => clearTimeout(toastTimer.current), []);
 
-  const persist = useCallback(async (next) => {
-    const payload = await Vault.encryptState(next);
-    await DB.saveRawState(payload);
-    rawRef.current = payload;
+  useEffect(() => {
+    const interval = setInterval(() => {
+      const nextDay = C.todayISO();
+      setTodayKey((current) => (current === nextDay ? current : nextDay));
+    }, 60000);
+    return () => clearInterval(interval);
+  }, []);
+
+  const persist = useCallback((next) => {
+    const task = async () => {
+      const payload = await Vault.encryptState(next);
+      await DB.saveRawState(payload);
+      rawRef.current = payload;
+      return payload;
+    };
+    const run = persistQueueRef.current.then(task, task);
+    persistQueueRef.current = run.catch(() => {});
+    return run;
   }, []);
 
   const commit = useCallback(async (updater, message) => {
-    const next = typeof updater === "function" ? updater(stateRef.current) : updater;
+    const previous = stateRef.current;
+    if (!previous && typeof updater === "function") {
+      return { ok: false, error: "Los datos locales no están cargados." };
+    }
+    const next = typeof updater === "function" ? updater(previous) : updater;
     stateRef.current = next;
     setState(next);
     try {
       await persist(next);
       if (message) showToast(message);
+      return { ok: true };
     } catch (error) {
-      showToast("No se pudo guardar en este teléfono.");
+      stateRef.current = previous;
+      setState(previous);
+      const errMsg = "No se pudo guardar en este teléfono.";
+      showToast(errMsg);
+      return { ok: false, error: errMsg };
     }
   }, [persist, showToast]);
 
-  const loadDemo = useCallback(async () => {
-    const next = Seed.seedState();
-    stateRef.current = next;
-    setState(next);
-    await persist(next);
-  }, [persist]);
+  const boot = useCallback(async () => {
+    setBooting(true);
+    setBootError("");
+    try {
+      await DB.initDb();
+      const savedTheme = await DB.getSetting("theme");
+      const [encrypted, pin, pinSize] = await Promise.all([
+        Vault.isEncryptionEnabled(),
+        Vault.hasPin(),
+        Vault.getPinLength(),
+      ]);
+      setEncryptionEnabled(encrypted);
+      setPinEnabled(pin);
+      setPinLength(pinSize);
+      if (savedTheme === "light" || savedTheme === "dark") setTheme(savedTheme);
 
-  useEffect(() => {
-    let alive = true;
-    (async () => {
-      try {
-        await DB.initDb();
-        const savedTheme = await DB.getSetting("theme");
-        const [encrypted, pin, pinSize] = await Promise.all([
-          Vault.isEncryptionEnabled(),
-          Vault.hasPin(),
-          Vault.getPinLength(),
-        ]);
-        if (alive) {
-          setEncryptionEnabled(encrypted);
-          setPinEnabled(pin);
-          setPinLength(pinSize);
-          if (savedTheme === "light" || savedTheme === "dark") setTheme(savedTheme);
-        }
-
-        const raw = await DB.loadRawState();
-        rawRef.current = raw;
-        let loaded = null;
-        if (!raw) {
-          loaded = Seed.seedState();
-          await persist(loaded);
-        } else if (raw.encrypted) {
-          if (!encrypted) {
-            setLocked(true);
-          } else if (pin) {
-            stateRef.current = null;
-            setState(null);
-            setLocked(true);
-          } else {
-            try {
-              loaded = V.normalizeState(await Vault.decryptState(raw));
-            } catch (error) {
-              setLocked(true);
-            }
-          }
+      const raw = await DB.loadRawState();
+      rawRef.current = raw;
+      let loaded = null;
+      if (!raw) {
+        loaded = Seed.seedState();
+        await persist(loaded);
+      } else if (raw.encrypted) {
+        if (!encrypted) {
+          stateRef.current = null;
+          setState(null);
+          setLocked(true);
         } else if (pin) {
           stateRef.current = null;
           setState(null);
           setLocked(true);
         } else {
           try {
-            loaded = V.normalizeState(raw);
+            loaded = V.normalizeState(await Vault.decryptState(raw));
           } catch (error) {
-            loaded = Seed.seedState();
-            await persist(loaded);
+            stateRef.current = null;
+            setState(null);
+            setLocked(true);
           }
         }
-        if (alive && loaded) {
-          stateRef.current = loaded;
-          setState(loaded);
+      } else if (pin) {
+        stateRef.current = null;
+        setState(null);
+        setLocked(true);
+      } else {
+        try {
+          loaded = V.normalizeState(raw);
+        } catch (error) {
+          loaded = Seed.seedState();
+          await persist(loaded);
         }
-      } catch (error) {
-        if (alive) {
-          await loadDemo().catch(() => {});
-          showToast("No se pudo leer el almacenamiento local.");
-        }
-      } finally {
-        if (alive) setBooting(false);
       }
-    })();
-    return () => { alive = false; };
-  }, [loadDemo, persist, showToast]);
+      if (loaded) {
+        stateRef.current = loaded;
+        setState(loaded);
+        setLocked(false);
+      }
+    } catch (error) {
+      setBootError("No se pudo abrir la base de datos local en este teléfono.");
+    } finally {
+      setBooting(false);
+    }
+  }, [persist]);
+
+  useEffect(() => {
+    boot();
+  }, [boot]);
+
+  const closeAllDialogs = useCallback(() => {
+    setDialogs(CLOSED_DIALOGS);
+  }, []);
 
   useEffect(() => {
     const subscription = AppState.addEventListener("change", (nextState) => {
-      if ((nextState === "background" || nextState === "inactive") && pinEnabled && !locked) {
+      if (nextState === "active") {
+        const nextDay = C.todayISO();
+        setTodayKey((current) => (current === nextDay ? current : nextDay));
+        return;
+      }
+      if (nextState === "background" && pinEnabled && !locked && !systemPickerActiveRef.current) {
+        closeAllDialogs();
         stateRef.current = null;
         setState(null);
         setLocked(true);
       }
     });
     return () => subscription.remove();
-  }, [pinEnabled, locked]);
+  }, [pinEnabled, locked, closeAllDialogs]);
 
   async function unlock(pin) {
-    let valid = false;
+    let verification;
     try {
-      valid = await Vault.verifyPin(pin);
+      verification = await Vault.verifyPinDetailed(pin);
     } catch (error) {
-      valid = false;
+      verification = { ok: false, lockedSeconds: 0, attemptsLeft: 0 };
     }
-    if (!valid) {
-      showToast("PIN incorrecto.");
-      return false;
+    if (!verification.ok) {
+      return {
+        ok: false,
+        lockedSeconds: verification.lockedSeconds,
+        error: verification.attemptsLeft > 0
+          ? `PIN incorrecto. Te quedan ${verification.attemptsLeft} intento${verification.attemptsLeft === 1 ? "" : "s"}.`
+          : "PIN incorrecto.",
+      };
     }
     try {
       const plain = await Vault.decryptState(rawRef.current);
@@ -286,10 +374,13 @@ export default function App() {
       setState(clean);
       setLocked(false);
       showToast("App desbloqueada.");
-      return true;
+      return { ok: true };
     } catch (error) {
-      showToast("No se pudo abrir la información. Usa «¿Olvidaste tu PIN?» para restablecer.");
-      return false;
+      return {
+        ok: false,
+        lockedSeconds: 0,
+        error: "No se pudo abrir la información. Usa «¿Olvidaste tu PIN?» para restablecer.",
+      };
     }
   }
 
@@ -342,98 +433,107 @@ export default function App() {
   }
 
   function openDialog(name, payload) {
-    setDialogs((current) => ({ ...current, [name]: { visible: true, ...payload } }));
+    setDialogs((current) => ({ ...current, [name]: { ...CLOSED_DIALOGS[name], visible: true, ...payload } }));
   }
 
   function closeDialog(name) {
     setDialogs((current) => ({ ...current, [name]: { ...current[name], visible: false } }));
   }
 
-  const openPayment = useCallback((athleteId = "") => openDialog("payment", { athleteId }), []);
+  const openPayment = useCallback((athleteId = "") => openDialog("payment", { initial: null, athleteId }), []);
 
   async function saveAthlete(payload) {
-    const clean = {
-      nombre: String(payload.nombre || "").trim(),
-      email: String(payload.email || "").trim(),
-      telefono: String(payload.telefono || "").trim(),
-      notas: String(payload.notas || "").trim(),
-    };
-    if (!clean.nombre) return showToast("Escribe el nombre del atleta.");
+    const clean = V.sanitizeAthleteFields(payload);
+    if (!clean.nombre) return { error: "Escribe el nombre del atleta." };
     const initial = dialogs.athlete.initial;
-    await commit((current) => {
+    const res = await commit((current) => {
       const athletes = initial
         ? current.athletes.map((item) => (item.id === initial.id ? { ...item, ...clean } : item))
         : [...current.athletes, { id: Seed.uid("ath"), ...clean }];
       return { ...current, athletes };
     }, initial ? "Atleta actualizado." : "Atleta registrado.");
+    if (!res.ok) return { error: res.error };
     closeDialog("athlete");
+    return { ok: true };
   }
 
   async function savePayment(payload) {
-    const { athleteId, planId, fechaInicio, metodoPago, referencia } = payload;
+    if (!stateRef.current) return { error: "Los datos locales no están disponibles." };
+    const { id, athleteId, planId, monto, fechaPago, fechaInicio, extendFromLatest, metodoPago, referencia } = payload;
     const plan = stateRef.current.plans.find((item) => String(item.id) === String(planId));
-    if (!athleteId || !plan || !/^\d{4}-\d{2}-\d{2}$/.test(fechaInicio)) {
-      return showToast("Completa atleta, plan y fecha válida.");
+    if (!athleteId || !plan || !C.isValidISODate(fechaInicio)) {
+      return { error: "Completa atleta, plan y fecha válida (AAAA-MM-DD)." };
     }
-    const payments = stateRef.current.payments;
-    const latest = C.latestPaymentFor(payments, athleteId);
-    const start = latest && latest.fechaFin >= fechaInicio ? C.addDays(latest.fechaFin, 1) : fechaInicio;
-    const end = C.endDate(start, plan.duracionDias);
-    await commit((current) => ({
+    const cleanMonto = Math.round(V.cleanNumber(monto, 0, 1000000, Number(plan.precio)) * 100) / 100;
+    const editingId = id || null;
+    const cleanFechaPago = editingId && C.isValidISODate(fechaPago) ? fechaPago : C.todayISO();
+    const resolved = C.resolvePaymentWindow(
+      stateRef.current.payments,
+      athleteId,
+      fechaInicio,
+      plan.duracionDias,
+      { extendFromLatest: !editingId && extendFromLatest, excludePaymentId: editingId },
+    );
+    if (!resolved.end) return { error: "No se pudo calcular la fecha de vencimiento." };
+
+    const record = {
+      id: editingId || Seed.uid("pay"),
+      athleteId,
+      planId: plan.id,
+      monto: cleanMonto,
+      metodoPago: V.cleanText(metodoPago, 60) || "Otro",
+      referencia: V.cleanText(referencia, 100),
+      fechaPago: cleanFechaPago,
+      fechaInicio: resolved.start,
+      fechaFin: resolved.end,
+    };
+
+    const res = await commit((current) => ({
       ...current,
-      payments: [...current.payments, {
-        id: Seed.uid("pay"),
-        athleteId,
-        planId: plan.id,
-        monto: Number(plan.precio),
-        metodoPago: String(metodoPago || "Otro"),
-        referencia: String(referencia || "").trim(),
-        fechaPago: C.todayISO(),
-        fechaInicio: start,
-        fechaFin: end,
-      }],
-    }), `Pago registrado. Cubre hasta ${end}.`);
+      payments: editingId
+        ? current.payments.map((item) => (item.id === editingId ? record : item))
+        : [...current.payments, record],
+    }), editingId ? "Pago actualizado." : `Pago registrado. Cubre hasta ${resolved.end}.`);
+    if (!res.ok) return { error: res.error };
     closeDialog("payment");
+    return { ok: true };
   }
 
   async function savePlan(payload) {
-    const clean = {
-      nombre: String(payload.nombre || "").trim(),
-      precio: Number(payload.precio),
-      duracionDias: Number(payload.duracionDias),
-    };
-    if (!clean.nombre || !Number.isFinite(clean.precio) || clean.precio <= 0 || !Number.isInteger(clean.duracionDias) || clean.duracionDias < 1) {
-      return showToast("Completa nombre, precio y duración.");
+    const clean = V.sanitizePlanFields(payload);
+    if (!clean.nombre || !Number.isFinite(Number(payload.precio)) || Number(payload.precio) <= 0 || !Number.isInteger(Number(payload.duracionDias)) || Number(payload.duracionDias) < 1) {
+      return { error: "Completa nombre, precio y duración." };
     }
     const initial = dialogs.plan.initial;
-    await commit((current) => {
+    const res = await commit((current) => {
       const plans = initial
         ? current.plans.map((item) => (item.id === initial.id ? { ...item, ...clean } : item))
         : [...current.plans, { id: Seed.uid("plan"), ...clean }];
       return { ...current, plans };
     }, initial ? "Plan actualizado." : "Plan creado.");
+    if (!res.ok) return { error: res.error };
     closeDialog("plan");
+    return { ok: true };
   }
 
   async function saveWod(payload) {
-    const clean = {
-      titulo: String(payload.titulo || "").trim(),
-      tipo: String(payload.tipo || "").trim(),
-      fecha: String(payload.fecha || "").trim(),
-      descripcion: String(payload.descripcion || "").trim(),
-      pinned: Boolean(payload.pinned),
-    };
-    if (!clean.titulo || !clean.tipo || !/^\d{4}-\d{2}-\d{2}$/.test(clean.fecha) || !clean.descripcion) {
-      return showToast("Completa todos los datos del WOD.");
+    if (!C.isValidISODate(payload.fecha)) {
+      return { error: "Escribe una fecha válida (AAAA-MM-DD)." };
+    }
+    const clean = V.sanitizeWodFields(payload);
+    if (!clean.titulo || !clean.tipo || !clean.descripcion) {
+      return { error: "Completa todos los datos del WOD." };
     }
     const initial = dialogs.wod.initial;
-    await commit((current) => {
+    const res = await commit((current) => {
       const wods = initial
         ? current.wods.map((item) => (item.id === initial.id ? { ...item, ...clean } : item))
         : [...current.wods, { id: Seed.uid("wod"), ...clean }];
       return { ...current, wods };
     }, initial ? "WOD actualizado." : "WOD publicado.");
+    if (!res.ok) return { error: res.error };
     closeDialog("wod");
+    return { ok: true };
   }
 
   function confirmDelete(title, message, action) {
@@ -483,6 +583,22 @@ export default function App() {
     });
   }
 
+  async function writeAndShareBackup(payload, filename) {
+    const file = new File(Paths.cache, filename);
+    file.create({ overwrite: true });
+    file.write(JSON.stringify(payload, null, 2));
+    if (await Sharing.isAvailableAsync()) {
+      systemPickerActiveRef.current = true;
+      try {
+        await Sharing.shareAsync(file.uri, { mimeType: "application/json", dialogTitle: "Respaldo Victory Box" });
+      } finally {
+        systemPickerActiveRef.current = false;
+      }
+    } else {
+      showToast("Respaldo creado en el teléfono.");
+    }
+  }
+
   async function exportBackup() {
     try {
       const payload = {
@@ -491,42 +607,92 @@ export default function App() {
         exportedAt: new Date().toISOString(),
         data: stateRef.current,
       };
-      const file = new File(Paths.cache, `victory-box-${C.todayISO()}.json`);
-      file.create({ overwrite: true });
-      file.write(JSON.stringify(payload, null, 2));
-      if (await Sharing.isAvailableAsync()) {
-        await Sharing.shareAsync(file.uri, { mimeType: "application/json", dialogTitle: "Respaldo Victory Box" });
-      } else {
-        showToast("Respaldo creado en el teléfono.");
-      }
+      await writeAndShareBackup(payload, `victory-box-${C.todayISO()}.json`);
     } catch (error) {
       showToast("No se pudo exportar el respaldo.");
     }
   }
 
-  async function importBackup() {
+  function openEncryptedExport() {
+    openDialog("backupPassword", { mode: "export", pendingEnvelope: null });
+  }
+
+  function confirmImportState(clean) {
+    Alert.alert("Importar respaldo", "Se reemplazarán los datos actuales.", [
+      { text: "Cancelar", style: "cancel" },
+      {
+        text: "Importar",
+        style: "destructive",
+        onPress: async () => commit(clean, "Respaldo importado."),
+      },
+    ]);
+  }
+
+  async function handleBackupPassword(password) {
+    const { mode, pendingEnvelope } = dialogs.backupPassword;
+    if (mode === "export") {
+      try {
+        const plainPayload = {
+          app: "victory-box-expo",
+          version: 1,
+          exportedAt: new Date().toISOString(),
+          data: stateRef.current,
+        };
+        const encryptedPayload = await Vault.encryptBackupWithPassword(plainPayload, password);
+        closeDialog("backupPassword");
+        await writeAndShareBackup(encryptedPayload, `victory-box-cifrado-${C.todayISO()}.json`);
+        return { ok: true };
+      } catch (error) {
+        return { error: error.message || "No se pudo cifrar el respaldo." };
+      }
+    }
+
     try {
-      const result = await DocumentPicker.getDocumentAsync({
-        type: ["application/json", "text/plain"],
+      const decrypted = await Vault.decryptBackupWithPassword(pendingEnvelope, password);
+      const clean = V.normalizeImported(decrypted);
+      closeDialog("backupPassword");
+      confirmImportState(clean);
+      return { ok: true };
+    } catch (error) {
+      return { error: "Contraseña incorrecta o respaldo dañado." };
+    }
+  }
+
+  async function importBackup() {
+    systemPickerActiveRef.current = true;
+    let result;
+    try {
+      result = await DocumentPicker.getDocumentAsync({
+        type: ["application/json", "text/plain", "application/octet-stream", "*/*"],
         copyToCacheDirectory: true,
         multiple: false,
       });
+    } catch (error) {
+      showToast("No se pudo abrir el selector de archivos.");
+      return;
+    } finally {
+      systemPickerActiveRef.current = false;
+    }
+
+    try {
       if (result.canceled || !result.assets || !result.assets[0]) return;
       const asset = result.assets[0];
       if (asset.size && asset.size > MAX_IMPORT_BYTES) {
         showToast("El archivo es demasiado grande.");
         return;
       }
-      const raw = JSON.parse(await new File(asset.uri).text());
+      const text = await new File(asset.uri).text();
+      if (text.length > MAX_IMPORT_BYTES) {
+        showToast("El archivo es demasiado grande.");
+        return;
+      }
+      const raw = JSON.parse(text);
+      if (raw && raw.encrypted && raw.kdf === "pbkdf2-sha256") {
+        openDialog("backupPassword", { mode: "import", pendingEnvelope: raw });
+        return;
+      }
       const clean = V.normalizeImported(raw);
-      Alert.alert("Importar respaldo", "Se reemplazarán los datos actuales.", [
-        { text: "Cancelar", style: "cancel" },
-        {
-          text: "Importar",
-          style: "destructive",
-          onPress: async () => commit(clean, "Respaldo importado."),
-        },
-      ]);
+      confirmImportState(clean);
     } catch (error) {
       showToast("El archivo no tiene un formato válido.");
     }
@@ -542,7 +708,11 @@ export default function App() {
   function wipeData() {
     Alert.alert("Borrar registros", "Se borrarán atletas, pagos y WODs. Los planes se mantienen.", [
       { text: "Cancelar", style: "cancel" },
-      { text: "Borrar", style: "destructive", onPress: () => commit(Seed.emptyState(), "Registros borrados.") },
+      {
+        text: "Borrar",
+        style: "destructive",
+        onPress: () => commit((current) => Seed.emptyState(current?.plans), "Registros borrados."),
+      },
     ]);
   }
 
@@ -554,10 +724,20 @@ export default function App() {
           text: "Desactivar",
           style: "destructive",
           onPress: async () => {
-            await Vault.disableEncryption();
-            setEncryptionEnabled(false);
-            await persist(stateRef.current);
-            showToast("Cifrado desactivado.");
+            const run = persistQueueRef.current.then(async () => {
+              const plain = { version: 1, ...stateRef.current };
+              await DB.saveRawState(plain);
+              rawRef.current = plain;
+              await Vault.disableEncryption();
+              setEncryptionEnabled(false);
+            });
+            persistQueueRef.current = run.catch(() => {});
+            try {
+              await run;
+              showToast("Cifrado desactivado.");
+            } catch (error) {
+              showToast("No se pudo desactivar el cifrado. Tus datos siguen protegidos.");
+            }
           },
         },
       ]);
@@ -568,10 +748,31 @@ export default function App() {
       {
         text: "Activar",
         onPress: async () => {
-          await Vault.enableEncryption();
-          setEncryptionEnabled(true);
-          await persist(stateRef.current);
-          showToast("Cifrado AES-GCM activado.");
+          const run = persistQueueRef.current.then(async () => {
+            const previousKey = await Vault.getDataKey().catch(() => null);
+            const newKey = await Vault.createEncryptionKey();
+            const encryptedPayload = await Vault.encryptStateWithKey(stateRef.current, newKey);
+            await Vault.saveDataKey(newKey);
+            try {
+              await DB.saveRawState(encryptedPayload);
+              rawRef.current = encryptedPayload;
+              setEncryptionEnabled(true);
+            } catch (dbError) {
+              if (previousKey) {
+                await Vault.saveDataKey(previousKey).catch(() => {});
+              } else {
+                await Vault.disableEncryption();
+              }
+              throw dbError;
+            }
+          });
+          persistQueueRef.current = run.catch(() => {});
+          try {
+            await run;
+            showToast("Cifrado AES-GCM activado.");
+          } catch (error) {
+            showToast("No se pudo activar el cifrado en este teléfono.");
+          }
         },
       },
     ]);
@@ -584,34 +785,41 @@ export default function App() {
   async function submitPin(pin, confirm) {
     const mode = dialogs.pin.mode;
     if (mode === "create") {
-      if (!/^\d{4,12}$/.test(pin)) return showToast("El PIN debe tener entre 4 y 12 dígitos.");
-      if (pin !== confirm) return showToast("Los PIN no coinciden.");
+      if (!/^\d{4,12}$/.test(pin)) return { error: "El PIN debe tener entre 4 y 12 dígitos." };
+      if (pin !== confirm) return { error: "Los PIN no coinciden." };
       try {
         await Vault.setupPin(pin);
       } catch (error) {
-        return showToast(error.message || "No se pudo guardar el PIN.");
+        return { error: error.message || "No se pudo guardar el PIN." };
       }
       setPinEnabled(true);
       setPinLength(pin.length);
       showToast("PIN local creado.");
     } else {
-      let valid = false;
+      let verification;
       try {
-        valid = await Vault.verifyPin(pin);
+        verification = await Vault.verifyPinDetailed(pin);
       } catch (error) {
-        valid = false;
+        verification = { ok: false, lockedSeconds: 0, attemptsLeft: 0 };
       }
-      if (!valid) return showToast("PIN incorrecto.");
+      if (!verification.ok) {
+        if (verification.lockedSeconds > 0) {
+          return { error: `Demasiados intentos. Espera ${verification.lockedSeconds} s.` };
+        }
+        return { error: "PIN incorrecto." };
+      }
       await Vault.removePin();
       setPinEnabled(false);
       setPinLength(null);
       showToast("PIN desactivado.");
     }
     closeDialog("pin");
+    return { ok: true };
   }
 
   function lockNow() {
     if (!pinEnabled) return showToast("Primero crea un PIN local.");
+    closeAllDialogs();
     stateRef.current = null;
     setState(null);
     setLocked(true);
@@ -621,6 +829,7 @@ export default function App() {
     if (!state) return null;
     const props = {
       state,
+      todayKey,
       onOpenAthlete: () => openDialog("athlete", { initial: null }),
       onOpenPayment: () => openPayment(""),
       onPayment: openPayment,
@@ -628,6 +837,7 @@ export default function App() {
       onDelete: deleteAthlete,
       onGoAthletes: () => setTab("athletes"),
       onGoPayments: () => setTab("payments"),
+      onGoWods: () => setTab("wods"),
     };
     if (tab === "home") return <HomeScreen {...props} />;
     if (tab === "athletes") return <AthletesScreen {...props} />;
@@ -635,7 +845,9 @@ export default function App() {
       return (
         <PaymentsScreen
           state={state}
+          todayKey={todayKey}
           onOpenPayment={() => openPayment("")}
+          onEditPayment={(payment) => openDialog("payment", { initial: payment, athleteId: payment.athleteId })}
           onAddPlan={() => openDialog("plan", { initial: null })}
           onEditPlan={(plan) => openDialog("plan", { initial: plan })}
           onDeletePlan={deletePlan}
@@ -661,6 +873,7 @@ export default function App() {
         pinEnabled={pinEnabled}
         onToggleTheme={toggleTheme}
         onExport={exportBackup}
+        onExportEncrypted={openEncryptedExport}
         onImport={importBackup}
         onResetDemo={resetDemo}
         onWipe={wipeData}
@@ -674,11 +887,17 @@ export default function App() {
     <SafeAreaProvider>
       <StylesContext.Provider value={styles}>
         <ExpoStatusBar style={theme === "light" ? "dark" : "light"} />
-        <SafeAreaView style={styles.app} edges={["top", "left", "right"]}>
+        <SafeAreaView style={styles.app} edges={["top", "bottom", "left", "right"]}>
           {booting ? (
             <View style={styles.loading}>
               <ActivityIndicator size="large" color={themedColors.accent} />
               <Text style={styles.muted}>Abriendo tu Box local...</Text>
+            </View>
+          ) : bootError ? (
+            <View style={styles.loading}>
+              <Text style={styles.lockTitle}>Error de almacenamiento local</Text>
+              <Text style={[styles.muted, { textAlign: "center" }]}>{bootError}</Text>
+              <Button label="Reintentar" onPress={boot} />
             </View>
           ) : locked ? (
             <LockScreen
@@ -738,6 +957,7 @@ export default function App() {
           <PaymentDialog
             visible={dialogs.payment.visible}
             state={state}
+            initial={dialogs.payment.initial}
             initialAthleteId={dialogs.payment.athleteId}
             onSave={savePayment}
             onClose={() => closeDialog("payment")}
@@ -760,6 +980,12 @@ export default function App() {
             pinLength={pinLength}
             onSubmit={submitPin}
             onClose={() => closeDialog("pin")}
+          />
+          <BackupPasswordDialog
+            visible={dialogs.backupPassword.visible}
+            mode={dialogs.backupPassword.mode}
+            onSubmit={handleBackupPassword}
+            onClose={() => closeDialog("backupPassword")}
           />
         </SafeAreaView>
       </StylesContext.Provider>

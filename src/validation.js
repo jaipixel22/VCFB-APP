@@ -1,3 +1,5 @@
+const C = require("./core.js");
+
 (function (root, factory) {
   if (typeof module === "object" && module.exports) module.exports = factory();
   else root.VCFValidation = factory();
@@ -12,29 +14,54 @@
   function cleanId(prefix, value, seen) {
     let id = cleanText(value, 80);
     if (!/^[A-Za-z0-9_-]+$/.test(id) || seen.has(id)) {
-      const value = typeof globalThis !== "undefined" && globalThis.crypto && globalThis.crypto.randomUUID
+      const randomPart = typeof globalThis !== "undefined" && globalThis.crypto && globalThis.crypto.randomUUID
         ? globalThis.crypto.randomUUID()
         : `${Date.now()}-${Math.random().toString(16).slice(2)}`;
-      id = `${prefix}_${value}`;
+      id = `${prefix}_${randomPart}`;
       while (seen.has(id)) id = `${prefix}_${Date.now()}-${Math.random().toString(16).slice(2)}`;
     }
     seen.add(id);
     return id;
   }
 
-  function cleanDate(value) {
+  function cleanDate(value, fallbackISO) {
     const text = cleanText(value, 10);
-    if (/^\d{4}-\d{2}-\d{2}$/.test(text)) {
-      const date = new Date(`${text}T00:00:00Z`);
-      if (!Number.isNaN(date.getTime()) && date.toISOString().slice(0, 10) === text) return text;
-    }
-    return new Date().toISOString().slice(0, 10);
+    if (C.isValidISODate(text)) return text;
+    if (fallbackISO && C.isValidISODate(fallbackISO)) return fallbackISO;
+    return C.todayISO();
   }
 
   function cleanNumber(value, min, max, fallback) {
     const number = Number(value);
     if (!Number.isFinite(number)) return fallback;
     return Math.min(max, Math.max(min, number));
+  }
+
+  function sanitizeAthleteFields(item) {
+    return {
+      nombre: cleanText(item?.nombre, 120),
+      email: cleanText(item?.email, 255),
+      telefono: cleanText(item?.telefono, 30),
+      notas: cleanText(item?.notas, 255),
+    };
+  }
+
+  function sanitizePlanFields(item) {
+    return {
+      nombre: cleanText(item?.nombre, 100),
+      precio: Math.round(cleanNumber(item?.precio, 0.01, 1000000, 1) * 100) / 100,
+      duracionDias: Math.floor(cleanNumber(item?.duracionDias, 1, 3650, 30)),
+    };
+  }
+
+  function sanitizeWodFields(item) {
+    return {
+      titulo: cleanText(item?.titulo, 100),
+      tipo: cleanText(item?.tipo, 50) || "Otros",
+      fecha: cleanDate(item?.fecha),
+      descripcion: cleanText(item?.descripcion, 1000),
+      pinned: Boolean(item?.pinned),
+    };
   }
 
   function normalizeState(data) {
@@ -59,26 +86,21 @@
 
     const athletes = source.athletes.slice(0, LIMITS.athletes).map((item) => {
       if (!item || typeof item !== "object") return null;
-      const nombre = cleanText(item.nombre, 120);
-      if (!nombre) return null;
+      const fields = sanitizeAthleteFields(item);
+      if (!fields.nombre) return null;
       return {
         id: cleanId("ath", item.id, athleteIds),
-        nombre,
-        email: cleanText(item.email, 255),
-        telefono: cleanText(item.telefono, 30),
-        notas: cleanText(item.notas, 255),
+        ...fields,
       };
     }).filter(Boolean);
 
     const plans = source.plans.slice(0, LIMITS.plans).map((item) => {
       if (!item || typeof item !== "object") return null;
-      const nombre = cleanText(item.nombre, 100);
-      if (!nombre) return null;
+      const fields = sanitizePlanFields(item);
+      if (!fields.nombre) return null;
       return {
         id: cleanId("plan", item.id, planIds),
-        nombre,
-        precio: Math.round(cleanNumber(item.precio, 0.01, 1000000, 1) * 100) / 100,
-        duracionDias: Math.floor(cleanNumber(item.duracionDias, 1, 3650, 30)),
+        ...fields,
       };
     }).filter(Boolean);
 
@@ -86,6 +108,10 @@
       if (!item || typeof item !== "object") return null;
       const athleteId = cleanText(item.athleteId, 80);
       if (!athleteId) return null;
+      const fechaPago = cleanDate(item.fechaPago);
+      const fechaInicio = cleanDate(item.fechaInicio, fechaPago);
+      let fechaFin = cleanDate(item.fechaFin, fechaInicio);
+      if (fechaFin < fechaInicio) fechaFin = fechaInicio;
       return {
         id: cleanId("pay", item.id, paymentIds),
         athleteId,
@@ -93,23 +119,19 @@
         monto: Math.round(cleanNumber(item.monto, 0, 1000000, 0) * 100) / 100,
         metodoPago: cleanText(item.metodoPago, 60) || "Otro",
         referencia: cleanText(item.referencia, 100),
-        fechaPago: cleanDate(item.fechaPago),
-        fechaInicio: cleanDate(item.fechaInicio),
-        fechaFin: cleanDate(item.fechaFin),
+        fechaPago,
+        fechaInicio,
+        fechaFin,
       };
     }).filter(Boolean);
 
     const wods = source.wods.slice(0, LIMITS.wods).map((item) => {
       if (!item || typeof item !== "object") return null;
-      const titulo = cleanText(item.titulo, 100);
-      if (!titulo) return null;
+      const fields = sanitizeWodFields(item);
+      if (!fields.titulo) return null;
       return {
         id: cleanId("wod", item.id, wodIds),
-        titulo,
-        tipo: cleanText(item.tipo, 50) || "Otros",
-        fecha: cleanDate(item.fecha),
-        descripcion: cleanText(item.descripcion, 1000),
-        pinned: Boolean(item.pinned),
+        ...fields,
       };
     }).filter(Boolean);
 
@@ -121,5 +143,15 @@
     return normalizeState(data);
   }
 
-  return { cleanDate, cleanNumber, cleanText, normalizeImported, normalizeState };
+  return {
+    LIMITS,
+    cleanDate,
+    cleanNumber,
+    cleanText,
+    normalizeImported,
+    normalizeState,
+    sanitizeAthleteFields,
+    sanitizePlanFields,
+    sanitizeWodFields,
+  };
 });

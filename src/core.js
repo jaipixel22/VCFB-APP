@@ -5,9 +5,23 @@
   const DAY_MS = 86400000;
 
   function parseISO(value) {
-    const parts = String(value || "").split("-").map(Number);
-    if (parts.length !== 3 || parts.some((part) => Number.isNaN(part))) return null;
-    return new Date(Date.UTC(parts[0], parts[1] - 1, parts[2]));
+    const text = String(value || "").trim();
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(text)) return null;
+    const [year, month, day] = text.split("-").map(Number);
+    if (month < 1 || month > 12 || day < 1 || day > 31) return null;
+    const date = new Date(Date.UTC(year, month - 1, day));
+    if (
+      date.getUTCFullYear() !== year ||
+      date.getUTCMonth() !== month - 1 ||
+      date.getUTCDate() !== day
+    ) {
+      return null;
+    }
+    return date;
+  }
+
+  function isValidISODate(value) {
+    return parseISO(value) !== null;
   }
 
   function dateToISO(date) {
@@ -34,18 +48,37 @@
   }
 
   function endDate(startISO, durationDays) {
-    const duration = Math.max(1, Number(durationDays) || 1);
+    const duration = Math.max(1, Math.floor(Number(durationDays) || 1));
     return addDays(startISO, duration - 1);
   }
 
-  function latestPaymentFor(payments, athleteId) {
-    return payments
-      .filter((payment) => String(payment.athleteId) === String(athleteId))
+  function latestPaymentFor(payments, athleteId, excludePaymentId) {
+    return (payments || [])
+      .filter(
+        (payment) =>
+          String(payment.athleteId) === String(athleteId) &&
+          (!excludePaymentId || String(payment.id) !== String(excludePaymentId)),
+      )
       .sort((a, b) => {
         const byEnd = String(b.fechaFin).localeCompare(String(a.fechaFin));
         if (byEnd) return byEnd;
         return String(b.fechaPago).localeCompare(String(a.fechaPago));
       })[0] || null;
+  }
+
+  function resolvePaymentWindow(payments, athleteId, requestedStartISO, durationDays, options = {}) {
+    const extendFromLatest = options.extendFromLatest !== false;
+    const latest = latestPaymentFor(payments, athleteId, options.excludePaymentId);
+    const shouldExtend = Boolean(
+      extendFromLatest &&
+        latest &&
+        isValidISODate(latest.fechaFin) &&
+        isValidISODate(requestedStartISO) &&
+        latest.fechaFin >= requestedStartISO,
+    );
+    const start = shouldExtend ? addDays(latest.fechaFin, 1) : requestedStartISO;
+    const end = isValidISODate(start) ? endDate(start, durationDays) : null;
+    return { start, end, extended: shouldExtend, latest };
   }
 
   function statusFor(athlete, payments, today) {
@@ -54,6 +87,9 @@
       return { key: "sin", label: "Debe mensualidad", owing: true, days: null, payment: null };
     }
     const days = diffDays(today, payment.fechaFin);
+    if (days === null) {
+      return { key: "sin", label: "Debe mensualidad", owing: true, days: null, payment: null };
+    }
     if (days >= 0) {
       return {
         key: "activo",
@@ -101,7 +137,7 @@
   }
 
   function sortPayments(payments) {
-    return [...payments].sort((a, b) => {
+    return [...(payments || [])].sort((a, b) => {
       const byDate = String(b.fechaPago).localeCompare(String(a.fechaPago));
       if (byDate) return byDate;
       return String(b.fechaFin).localeCompare(String(a.fechaFin));
@@ -109,10 +145,28 @@
   }
 
   function sortWods(wods) {
-    return [...wods].sort((a, b) => {
+    return [...(wods || [])].sort((a, b) => {
       if (Boolean(b.pinned) !== Boolean(a.pinned)) return b.pinned ? 1 : -1;
       return String(b.fecha).localeCompare(String(a.fecha));
     });
+  }
+
+  function paymentTotals(payments, today) {
+    const date = today || todayISO();
+    const monthPrefix = date.slice(0, 7);
+    let todayTotal = 0;
+    let monthTotal = 0;
+    for (const payment of payments || []) {
+      const amount = Number(payment.monto || 0);
+      if (!Number.isFinite(amount)) continue;
+      if (payment.fechaPago === date) todayTotal += amount;
+      if (String(payment.fechaPago || "").startsWith(monthPrefix)) monthTotal += amount;
+    }
+    return {
+      todayTotal: Math.round(todayTotal * 100) / 100,
+      monthTotal: Math.round(monthTotal * 100) / 100,
+      count: (payments || []).length,
+    };
   }
 
   return {
@@ -120,7 +174,11 @@
     dashboard,
     diffDays,
     endDate,
+    isValidISODate,
     latestPaymentFor,
+    parseISO,
+    paymentTotals,
+    resolvePaymentWindow,
     rowsFor,
     sortPayments,
     sortWods,

@@ -16,8 +16,11 @@ function defaultPlans() {
   ];
 }
 
-function emptyState() {
-  return { version: 1, athletes: [], plans: defaultPlans(), payments: [], wods: [] };
+function emptyState(existingPlans) {
+  const plans = Array.isArray(existingPlans) && existingPlans.length > 0
+    ? existingPlans.map((plan) => ({ ...plan }))
+    : defaultPlans();
+  return { version: 1, athletes: [], plans, payments: [], wods: [] };
 }
 
 function seedState() {

@@ -98,6 +98,15 @@ export function makeStyles(c) {
     },
     modalHandle: { alignSelf: "center", width: 42, height: 4, borderRadius: 4, backgroundColor: c.border },
     modalTitle: { color: c.text, fontSize: 19, fontWeight: "900" },
+    errorBanner: {
+      backgroundColor: c.surfaceAlt,
+      borderColor: c.danger,
+      borderWidth: 1,
+      borderRadius: 12,
+      paddingHorizontal: 12,
+      paddingVertical: 9,
+    },
+    errorText: { color: c.danger, fontSize: 13, fontWeight: "800" },
     toast: {
       position: "absolute",
       left: 16,
@@ -115,6 +124,25 @@ export function makeStyles(c) {
     filterChipActive: { backgroundColor: c.accent, borderColor: c.accent },
     filterText: { color: c.muted, fontSize: 12, fontWeight: "800" },
     filterTextActive: { color: c.onAccent, fontSize: 12, fontWeight: "900" },
+    pickerList: {
+      maxHeight: 156,
+      borderWidth: 1,
+      borderColor: c.border,
+      borderRadius: 12,
+      backgroundColor: c.surfaceAlt,
+      marginTop: 8,
+    },
+    pickerItem: {
+      paddingHorizontal: 12,
+      paddingVertical: 10,
+      borderBottomWidth: 1,
+      borderBottomColor: c.border,
+      flexDirection: "row",
+      alignItems: "center",
+      justifyContent: "space-between",
+      gap: 8,
+    },
+    pickerItemActive: { backgroundColor: c.accent },
     avatar: { width: 42, height: 42, borderRadius: 14, alignItems: "center", justifyContent: "center", backgroundColor: c.accentDeep },
     avatarText: { color: "#FFFFFF", fontSize: 14, fontWeight: "900" },
     listGap: { gap: 10 },
@@ -128,13 +156,13 @@ export function Button({ label, onPress, variant = "primary", small, disabled, s
     success: styles.buttonSuccess,
     ghost: styles.buttonGhost,
     danger: styles.buttonDanger,
-  }[variant];
+  }[variant] || styles.buttonPrimary;
   const textStyle = {
     primary: styles.buttonText,
     success: styles.buttonTextSuccess,
     ghost: styles.buttonTextGhost,
     danger: styles.buttonTextDanger,
-  }[variant];
+  }[variant] || styles.buttonText;
   return (
     <Pressable
       accessibilityRole="button"
@@ -169,7 +197,7 @@ export function Badge({ label, tone = "neutral" }) {
     red: { color: styles.badgeRed },
     neutral: { color: styles.badgeNeutral },
   };
-  const toneColor = paletteByTone[tone].color;
+  const toneColor = (paletteByTone[tone] || paletteByTone.neutral).color;
   return (
     <View style={[styles.badge, { borderColor: toneColor }]}>
       <Text style={[styles.badgeText, { color: toneColor }]}>{label}</Text>
@@ -196,12 +224,12 @@ export function Field({ label, children, style }) {
   );
 }
 
-export function DialogShell({ visible, title, onClose, children }) {
+export function DialogShell({ visible, title, error, onClose, children }) {
   const styles = React.useContext(StylesContext);
   return (
     <Modal visible={visible} transparent animationType="slide" onRequestClose={onClose}>
       <KeyboardAvoidingView
-        behavior={Platform.OS === "ios" ? "padding" : undefined}
+        behavior={Platform.OS === "ios" ? "padding" : "height"}
         style={styles.modalBackdrop}
       >
         <Pressable style={styles.modalTouch} onPress={onClose} />
@@ -211,6 +239,11 @@ export function DialogShell({ visible, title, onClose, children }) {
             <Text style={styles.modalTitle}>{title}</Text>
             <Button label="✕" variant="ghost" small onPress={onClose} style={{ minWidth: 42, paddingHorizontal: 0 }} />
           </View>
+          {error ? (
+            <View style={styles.errorBanner} accessibilityLiveRegion="polite">
+              <Text style={styles.errorText}>{error}</Text>
+            </View>
+          ) : null}
           <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={{ gap: 2 }}>
             {children}
           </ScrollView>

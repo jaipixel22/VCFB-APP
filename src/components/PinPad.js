@@ -28,10 +28,11 @@ export function PinDots({ length = 4, filled = 0 }) {
   );
 }
 
-export function PinPad({ value = "", onChange, maxLength = 12, onComplete }) {
+export function PinPad({ value = "", onChange, maxLength = 12, disabled = false, onComplete }) {
   const styles = React.useContext(StylesContext);
 
   function press(key) {
+    if (disabled) return;
     if (key === "back") {
       onChange(value.slice(0, -1));
       return;
@@ -47,18 +48,20 @@ export function PinPad({ value = "", onChange, maxLength = 12, onComplete }) {
   return (
     <View style={local.pad}>
       {KEYS.map((key) => {
-        if (key === "blank") return <View key={key} style={local.key} />;
+        if (key === "blank") return <View key={key} style={[local.key, { borderColor: "transparent" }]} />;
         const isBack = key === "back";
         return (
           <Pressable
             key={key}
+            disabled={disabled}
             accessibilityRole="button"
             accessibilityLabel={isBack ? "Borrar" : key}
             onPress={() => press(key)}
             style={({ pressed }) => [
               local.key,
               { backgroundColor: styles.surfaceAlt, borderColor: styles.border },
-              pressed && { opacity: 0.55 },
+              disabled && { opacity: 0.45 },
+              pressed && !disabled && { opacity: 0.55 },
             ]}
           >
             <Text style={[local.keyText, { color: isBack ? styles.muted.color : styles.text.color }]}>
