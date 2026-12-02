@@ -162,6 +162,7 @@ export function AthletesScreen({ state, todayKey, onOpenAthlete, onOpenPayment, 
         keyExtractor={(item) => String(item.id)}
         contentContainerStyle={[styles.content, { paddingTop: 6 }]}
         keyboardShouldPersistTaps="handled"
+        keyboardDismissMode="on-drag"
         initialNumToRender={12}
         ListEmptyComponent={<Empty text="No hay atletas que coincidan con el filtro." />}
         renderItem={({ item }) => (
@@ -273,6 +274,7 @@ export function PaymentsScreen({
       keyExtractor={(item) => String(item.id)}
       contentContainerStyle={styles.content}
       keyboardShouldPersistTaps="handled"
+      keyboardDismissMode="on-drag"
       initialNumToRender={12}
       ListHeaderComponent={header}
       ListEmptyComponent={<Empty text="No hay pagos que coincidan." />}
@@ -357,6 +359,7 @@ export function WodsScreen({ state, onAddWod, onEdit, onDelete }) {
       keyExtractor={(item) => String(item.id)}
       contentContainerStyle={styles.content}
       keyboardShouldPersistTaps="handled"
+      keyboardDismissMode="on-drag"
       initialNumToRender={10}
       ListHeaderComponent={header}
       ListEmptyComponent={<Empty text="No hay WODs publicados." />}

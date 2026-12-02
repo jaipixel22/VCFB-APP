@@ -1,6 +1,6 @@
-import React, { useEffect, useMemo, useState } from "react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
 import { Pressable, ScrollView, Switch, Text, TextInput, View } from "react-native";
-import { Button, DialogShell, Empty, Field, StylesContext } from "./ui.js";
+import { Button, DialogShell, Empty, Field, StylesContext, useDialogScroll } from "./ui.js";
 import { PinDots, PinPad } from "./PinPad.js";
 
 const C = require("../core.js");
@@ -11,6 +11,27 @@ const PAYMENT_METHODS = ["Pago Móvil", "Zelle", "Efectivo", "Transferencia", "O
 
 function useStyles() {
   return React.useContext(StylesContext);
+}
+
+function DialogTextInput({ onFocus, onContentSizeChange, multiline, ...props }) {
+  const inputRef = useRef(null);
+  const dialogScroll = useDialogScroll();
+
+  return (
+    <TextInput
+      ref={inputRef}
+      multiline={multiline}
+      onFocus={(event) => {
+        dialogScroll?.scrollToTarget(inputRef);
+        onFocus?.(event);
+      }}
+      onContentSizeChange={(event) => {
+        if (multiline) dialogScroll?.scrollToTarget(inputRef);
+        onContentSizeChange?.(event);
+      }}
+      {...props}
+    />
+  );
 }
 
 function Chips({ options, value, onChange, labelFor }) {
@@ -70,7 +91,7 @@ export function AthleteDialog({ visible, initial, onSave, onClose }) {
   return (
     <DialogShell visible={visible} title={initial ? "Editar atleta" : "Nuevo atleta"} error={error} onClose={onClose}>
       <Field label="Nombre completo">
-        <TextInput
+        <DialogTextInput
           style={styles.input}
           value={nombre}
           onChangeText={(text) => { setNombre(text); if (error) setError(""); }}
@@ -80,7 +101,7 @@ export function AthleteDialog({ visible, initial, onSave, onClose }) {
         />
       </Field>
       <Field label="Correo">
-        <TextInput
+        <DialogTextInput
           style={styles.input}
           value={email}
           onChangeText={setEmail}
@@ -92,7 +113,7 @@ export function AthleteDialog({ visible, initial, onSave, onClose }) {
         />
       </Field>
       <Field label="Teléfono">
-        <TextInput
+        <DialogTextInput
           style={styles.input}
           value={telefono}
           onChangeText={setTelefono}
@@ -103,7 +124,7 @@ export function AthleteDialog({ visible, initial, onSave, onClose }) {
         />
       </Field>
       <Field label="Notas">
-        <TextInput
+        <DialogTextInput
           style={[styles.input, styles.inputMultiline]}
           value={notas}
           onChangeText={setNotas}
@@ -239,7 +260,7 @@ export function PaymentDialog({ visible, state, initial, initialAthleteId, onSav
         ) : (
           <>
             {athletes.length > 5 ? (
-              <TextInput
+              <DialogTextInput
                 style={styles.input}
                 value={athleteSearch}
                 onChangeText={setAthleteSearch}
@@ -289,7 +310,7 @@ export function PaymentDialog({ visible, state, initial, initialAthleteId, onSav
 
       <View style={styles.row}>
         <Field label="Monto cobrado (USD)" style={{ flex: 1 }}>
-          <TextInput
+          <DialogTextInput
             style={styles.input}
             value={monto}
             onChangeText={(text) => { setMonto(text); if (error) setError(""); }}
@@ -300,7 +321,7 @@ export function PaymentDialog({ visible, state, initial, initialAthleteId, onSav
           />
         </Field>
         <Field label="Inicio de membresía" style={{ flex: 1 }}>
-          <TextInput
+          <DialogTextInput
             style={styles.input}
             value={fechaInicio}
             onChangeText={(text) => { setFechaInicio(text); if (error) setError(""); }}
@@ -314,7 +335,7 @@ export function PaymentDialog({ visible, state, initial, initialAthleteId, onSav
 
       {editing ? (
         <Field label="Fecha en que se recibió el pago">
-          <TextInput
+          <DialogTextInput
             style={styles.input}
             value={fechaPago}
             onChangeText={(text) => { setFechaPago(text); if (error) setError(""); }}
@@ -343,7 +364,7 @@ export function PaymentDialog({ visible, state, initial, initialAthleteId, onSav
       </Field>
 
       <Field label="Referencia">
-        <TextInput
+        <DialogTextInput
           style={styles.input}
           value={referencia}
           onChangeText={setReferencia}
@@ -406,7 +427,7 @@ export function WodDialog({ visible, initial, onSave, onClose }) {
   return (
     <DialogShell visible={visible} title={initial ? "Editar WOD" : "Nuevo WOD"} error={error} onClose={onClose}>
       <Field label="Título">
-        <TextInput
+        <DialogTextInput
           style={styles.input}
           value={titulo}
           onChangeText={(text) => { setTitulo(text); if (error) setError(""); }}
@@ -420,7 +441,7 @@ export function WodDialog({ visible, initial, onSave, onClose }) {
       </Field>
       <View style={styles.row}>
         <Field label="Tipo" style={{ flex: 1 }}>
-          <TextInput
+          <DialogTextInput
             style={styles.input}
             value={tipo}
             onChangeText={(text) => { setTipo(text); if (error) setError(""); }}
@@ -430,7 +451,7 @@ export function WodDialog({ visible, initial, onSave, onClose }) {
           />
         </Field>
         <Field label="Fecha" style={{ flex: 1 }}>
-          <TextInput
+          <DialogTextInput
             style={styles.input}
             value={fecha}
             onChangeText={(text) => { setFecha(text); if (error) setError(""); }}
@@ -442,7 +463,7 @@ export function WodDialog({ visible, initial, onSave, onClose }) {
         </Field>
       </View>
       <Field label="Descripción">
-        <TextInput
+        <DialogTextInput
           style={[styles.input, styles.inputMultiline]}
           value={descripcion}
           onChangeText={(text) => { setDescripcion(text); if (error) setError(""); }}
@@ -495,7 +516,7 @@ export function PlanDialog({ visible, initial, onSave, onClose }) {
   return (
     <DialogShell visible={visible} title={initial ? "Editar plan" : "Nuevo plan"} error={error} onClose={onClose}>
       <Field label="Nombre">
-        <TextInput
+        <DialogTextInput
           style={styles.input}
           value={nombre}
           onChangeText={(text) => { setNombre(text); if (error) setError(""); }}
@@ -506,7 +527,7 @@ export function PlanDialog({ visible, initial, onSave, onClose }) {
       </Field>
       <View style={styles.row}>
         <Field label="Precio (USD)" style={{ flex: 1 }}>
-          <TextInput
+          <DialogTextInput
             style={styles.input}
             value={precio}
             onChangeText={(text) => { setPrecio(text); if (error) setError(""); }}
@@ -517,7 +538,7 @@ export function PlanDialog({ visible, initial, onSave, onClose }) {
           />
         </Field>
         <Field label="Duración (días)" style={{ flex: 1 }}>
-          <TextInput
+          <DialogTextInput
             style={styles.input}
             value={duracionDias}
             onChangeText={(text) => { setDuracionDias(text); if (error) setError(""); }}
@@ -707,7 +728,7 @@ export function BackupPasswordDialog({ visible, mode, onSubmit, onClose }) {
           : "Este respaldo está cifrado. Ingresa la contraseña con la que fue creado."}
       </Text>
       <Field label="Contraseña">
-        <TextInput
+        <DialogTextInput
           style={styles.input}
           value={password}
           onChangeText={(text) => { setPassword(text); if (error) setError(""); }}
@@ -720,7 +741,7 @@ export function BackupPasswordDialog({ visible, mode, onSubmit, onClose }) {
       </Field>
       {exporting ? (
         <Field label="Confirmar contraseña">
-          <TextInput
+          <DialogTextInput
             style={styles.input}
             value={confirm}
             onChangeText={(text) => { setConfirm(text); if (error) setError(""); }}

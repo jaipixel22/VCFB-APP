@@ -13,6 +13,7 @@
     },
     "android": {
       "package": "com.victorybox.local",
+      "softwareKeyboardLayoutMode": "resize",
       "adaptiveIcon": {
         "foregroundImage": "./assets/adaptive-icon.png",
         "backgroundColor": "#D7262E"

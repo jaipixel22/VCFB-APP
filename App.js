@@ -23,6 +23,7 @@ import {
 } from "./src/components/Dialogs.js";
 import { Button, StylesContext, makeStyles } from "./src/components/ui.js";
 import { PinDots, PinPad } from "./src/components/PinPad.js";
+import { WelcomeOverlay } from "./src/components/WelcomeOverlay.js";
 import {
   AthletesScreen,
   BackupScreen,
@@ -204,6 +205,7 @@ export default function App() {
   const persistQueueRef = useRef(Promise.resolve());
   const systemPickerActiveRef = useRef(false);
   const [todayKey, setTodayKey] = useState(() => C.todayISO());
+  const [showWelcome, setShowWelcome] = useState(false);
   const [locked, setLocked] = useState(false);
   const [encryptionEnabled, setEncryptionEnabled] = useState(false);
   const [pinEnabled, setPinEnabled] = useState(false);
@@ -267,7 +269,10 @@ export default function App() {
     setBootError("");
     try {
       await DB.initDb();
-      const savedTheme = await DB.getSetting("theme");
+      const [savedTheme, welcomeSeen] = await Promise.all([
+        DB.getSetting("theme"),
+        DB.getSetting("welcome_seen"),
+      ]);
       const [encrypted, pin, pinSize] = await Promise.all([
         Vault.isEncryptionEnabled(),
         Vault.hasPin(),
@@ -276,6 +281,7 @@ export default function App() {
       setEncryptionEnabled(encrypted);
       setPinEnabled(pin);
       setPinLength(pinSize);
+      setShowWelcome(!welcomeSeen);
       if (savedTheme === "light" || savedTheme === "dark") setTheme(savedTheme);
 
       const raw = await DB.loadRawState();
@@ -332,6 +338,11 @@ export default function App() {
 
   const closeAllDialogs = useCallback(() => {
     setDialogs(CLOSED_DIALOGS);
+  }, []);
+
+  const finishWelcome = useCallback(() => {
+    setShowWelcome(false);
+    DB.setSetting("welcome_seen", "1").catch(() => {});
   }, []);
 
   useEffect(() => {
@@ -946,6 +957,10 @@ export default function App() {
             <View style={styles.toast} pointerEvents="none">
               <Text style={styles.toastText}>{toast}</Text>
             </View>
+          ) : null}
+
+          {!booting && !bootError && !locked && showWelcome ? (
+            <WelcomeOverlay onDone={finishWelcome} />
           ) : null}
 
           <AthleteDialog

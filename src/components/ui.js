@@ -1,5 +1,6 @@
-import React from "react";
+import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
+  Keyboard,
   KeyboardAvoidingView,
   Modal,
   Platform,
@@ -8,6 +9,7 @@ import {
   StyleSheet,
   Text,
   View,
+  useWindowDimensions,
 } from "react-native";
 
 export function makeStyles(c) {
@@ -183,6 +185,11 @@ export function Button({ label, onPress, variant = "primary", small, disabled, s
 }
 
 export const StylesContext = React.createContext(null);
+export const DialogScrollContext = React.createContext(null);
+
+export function useDialogScroll() {
+  return React.useContext(DialogScrollContext);
+}
 
 export function Card({ children, style }) {
   const styles = React.useContext(StylesContext);
@@ -226,29 +233,137 @@ export function Field({ label, children, style }) {
 
 export function DialogShell({ visible, title, error, onClose, children }) {
   const styles = React.useContext(StylesContext);
+  const { height: windowHeight } = useWindowDimensions();
+  const [keyboardHeight, setKeyboardHeight] = useState(0);
+  const [backdropHeight, setBackdropHeight] = useState(0);
+  const scrollRef = useRef(null);
+  const contentRef = useRef(null);
+  const lastFocusActionRef = useRef(null);
+
+  useEffect(() => {
+    if (!visible) {
+      setKeyboardHeight(0);
+      lastFocusActionRef.current = null;
+      return undefined;
+    }
+    const showEvent = Platform.OS === "ios" ? "keyboardWillShow" : "keyboardDidShow";
+    const hideEvent = Platform.OS === "ios" ? "keyboardWillHide" : "keyboardDidHide";
+
+    const showSub = Keyboard.addListener(showEvent, (event) => {
+      const nextHeight = event?.endCoordinates?.height || 0;
+      setKeyboardHeight(nextHeight);
+      if (lastFocusActionRef.current) {
+        setTimeout(() => {
+          lastFocusActionRef.current?.();
+        }, 90);
+      }
+    });
+    const hideSub = Keyboard.addListener(hideEvent, () => {
+      setKeyboardHeight(0);
+    });
+
+    return () => {
+      showSub.remove();
+      hideSub.remove();
+    };
+  }, [visible]);
+
+  const scrollToEnd = useCallback(() => {
+    const action = () => {
+      scrollRef.current?.scrollToEnd({ animated: true });
+    };
+    lastFocusActionRef.current = action;
+    setTimeout(action, 50);
+  }, []);
+
+  const scrollToTarget = useCallback((targetRef) => {
+    const action = () => {
+      if (!targetRef?.current || !contentRef.current || !scrollRef.current) {
+        scrollRef.current?.scrollToEnd({ animated: true });
+        return;
+      }
+      targetRef.current.measureLayout(
+        contentRef.current,
+        (_x, y, _width, height) => {
+          const targetY = height > 72 ? Math.max(y - 16, y + height - 160) : Math.max(0, y - 20);
+          scrollRef.current?.scrollTo({ y: targetY, animated: true });
+        },
+        () => {
+          scrollRef.current?.scrollToEnd({ animated: true });
+        },
+      );
+    };
+    lastFocusActionRef.current = action;
+    setTimeout(action, 50);
+  }, []);
+
+  const scrollApi = useMemo(() => ({ scrollToEnd, scrollToTarget }), [scrollToEnd, scrollToTarget]);
+
+  const availableHeight = backdropHeight || windowHeight;
+  const androidAlreadyResized =
+    Platform.OS === "android" &&
+    keyboardHeight > 0 &&
+    backdropHeight > 0 &&
+    windowHeight - backdropHeight >= keyboardHeight * 0.55;
+  const androidBottomPadding =
+    Platform.OS === "android" && keyboardHeight > 0 && !androidAlreadyResized
+      ? keyboardHeight
+      : 0;
+  const dynamicMaxHeight =
+    keyboardHeight > 0
+      ? Math.max(240, availableHeight - androidBottomPadding - 28)
+      : Math.round(availableHeight * 0.9);
+
+  const cardBody = (
+    <>
+      <Pressable style={styles.modalTouch} onPress={onClose} />
+      <View style={[styles.modalCard, { maxHeight: dynamicMaxHeight }]}>
+        <View style={styles.modalHandle} />
+        <View style={styles.rowBetween}>
+          <Text style={styles.modalTitle}>{title}</Text>
+          <Button label="✕" variant="ghost" small onPress={onClose} style={{ minWidth: 42, paddingHorizontal: 0 }} />
+        </View>
+        {error ? (
+          <View style={styles.errorBanner} accessibilityLiveRegion="polite">
+            <Text style={styles.errorText}>{error}</Text>
+          </View>
+        ) : null}
+        <DialogScrollContext.Provider value={scrollApi}>
+          <ScrollView
+            ref={scrollRef}
+            keyboardShouldPersistTaps="handled"
+            keyboardDismissMode="interactive"
+            automaticallyAdjustKeyboardInsets
+            showsVerticalScrollIndicator
+            contentContainerStyle={{ gap: 2, paddingBottom: 8 }}
+          >
+            <View ref={contentRef} collapsable={false}>
+              {children}
+            </View>
+          </ScrollView>
+        </DialogScrollContext.Provider>
+      </View>
+    </>
+  );
+
   return (
     <Modal visible={visible} transparent animationType="slide" onRequestClose={onClose}>
-      <KeyboardAvoidingView
-        behavior={Platform.OS === "ios" ? "padding" : "height"}
-        style={styles.modalBackdrop}
-      >
-        <Pressable style={styles.modalTouch} onPress={onClose} />
-        <View style={styles.modalCard}>
-          <View style={styles.modalHandle} />
-          <View style={styles.rowBetween}>
-            <Text style={styles.modalTitle}>{title}</Text>
-            <Button label="✕" variant="ghost" small onPress={onClose} style={{ minWidth: 42, paddingHorizontal: 0 }} />
-          </View>
-          {error ? (
-            <View style={styles.errorBanner} accessibilityLiveRegion="polite">
-              <Text style={styles.errorText}>{error}</Text>
-            </View>
-          ) : null}
-          <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={{ gap: 2 }}>
-            {children}
-          </ScrollView>
+      {Platform.OS === "ios" ? (
+        <KeyboardAvoidingView
+          behavior="padding"
+          style={styles.modalBackdrop}
+          onLayout={(event) => setBackdropHeight(event.nativeEvent.layout.height)}
+        >
+          {cardBody}
+        </KeyboardAvoidingView>
+      ) : (
+        <View
+          style={[styles.modalBackdrop, { paddingBottom: androidBottomPadding }]}
+          onLayout={(event) => setBackdropHeight(event.nativeEvent.layout.height)}
+        >
+          {cardBody}
         </View>
-      </KeyboardAvoidingView>
+      )}
     </Modal>
   );
 }
