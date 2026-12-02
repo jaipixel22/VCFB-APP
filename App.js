@@ -5,10 +5,7 @@ import {
   AppState,
   Pressable,
   ScrollView,
-  StatusBar,
-  StyleSheet,
   Text,
-  TextInput,
   View,
 } from "react-native";
 import { SafeAreaProvider, SafeAreaView } from "react-native-safe-area-context";
@@ -18,6 +15,7 @@ import * as Sharing from "expo-sharing";
 import { StatusBar as ExpoStatusBar } from "expo-status-bar";
 import { AthleteDialog, PaymentDialog, PinDialog, PlanDialog, WodDialog } from "./src/components/Dialogs.js";
 import { Button, StylesContext, makeStyles } from "./src/components/ui.js";
+import { PinDots, PinPad } from "./src/components/PinPad.js";
 import {
   AthletesScreen,
   BackupScreen,
@@ -84,18 +82,19 @@ function useAppStyles(colors) {
   }, [colors]);
 }
 
-function LockScreen({ styles, pinEnabled, onUnlock }) {
+function LockScreen({ styles, pinEnabled, pinLength, onUnlock, onForgot }) {
   const [pin, setPin] = useState("");
   const [busy, setBusy] = useState(false);
+  const knownLength = pinLength || 0;
 
-  async function submit() {
-    if (!/^\d{4,12}$/.test(pin)) {
+  async function submit(candidate = pin) {
+    if (!/^\d{4,12}$/.test(candidate)) {
       Alert.alert("PIN inválido", "Debe tener entre 4 y 12 dígitos.");
       return;
     }
     setBusy(true);
     try {
-      await onUnlock(pin);
+      await onUnlock(candidate);
       setPin("");
     } finally {
       setBusy(false);
@@ -109,32 +108,34 @@ function LockScreen({ styles, pinEnabled, onUnlock }) {
         <Text style={styles.lockTitle}>App bloqueada</Text>
         <Text style={styles.lockText}>
           {pinEnabled
-            ? "Escribe tu PIN local para abrir los datos guardados en este teléfono."
+            ? "Ingresa tu PIN para abrir los datos guardados en este teléfono."
             : "No hay una clave local disponible. Restaura la demo para volver a usar la app."}
         </Text>
         {pinEnabled ? (
           <>
-            <TextInput
-              style={styles.input}
+            <PinDots length={knownLength || Math.max(pin.length, 4)} filled={pin.length} />
+            <PinPad
               value={pin}
-              onChangeText={setPin}
-              maxLength={12}
-              keyboardType="number-pad"
-              secureTextEntry
-              placeholder="••••"
-              placeholderTextColor={styles.muted.color}
-              autoFocus
+              onChange={setPin}
+              maxLength={knownLength || 12}
+              onComplete={knownLength ? (next) => submit(next) : undefined}
             />
-            <Button label={busy ? "Abriendo..." : "Desbloquear"} onPress={submit} disabled={busy} />
+            <Button
+              label={busy ? "Abriendo..." : "Desbloquear"}
+              onPress={() => submit()}
+              disabled={busy || pin.length < 4}
+            />
+            <Button label="¿Olvidaste tu PIN?" variant="ghost" small onPress={onForgot} />
           </>
-        ) : null}
+        ) : (
+          <Button label="Restaurar demo" onPress={onForgot} />
+        )}
       </View>
     </ScrollView>
   );
 }
 
 export default function App() {
-  const colors = useMemo(() => palette("dark"), []);
   const [theme, setTheme] = useState("dark");
   const themedColors = useMemo(() => palette(theme), [theme]);
   const styles = useAppStyles(themedColors);
@@ -145,6 +146,7 @@ export default function App() {
   const [locked, setLocked] = useState(false);
   const [encryptionEnabled, setEncryptionEnabled] = useState(false);
   const [pinEnabled, setPinEnabled] = useState(false);
+  const [pinLength, setPinLength] = useState(null);
   const [tab, setTab] = useState("home");
   const [toast, setToast] = useState("");
   const toastTimer = useRef(null);
@@ -167,6 +169,7 @@ export default function App() {
   const persist = useCallback(async (next) => {
     const payload = await Vault.encryptState(next);
     await DB.saveRawState(payload);
+    rawRef.current = payload;
   }, []);
 
   const commit = useCallback(async (updater, message) => {
@@ -194,10 +197,15 @@ export default function App() {
       try {
         await DB.initDb();
         const savedTheme = await DB.getSetting("theme");
-        const [encrypted, pin] = await Promise.all([Vault.isEncryptionEnabled(), Vault.hasPin()]);
+        const [encrypted, pin, pinSize] = await Promise.all([
+          Vault.isEncryptionEnabled(),
+          Vault.hasPin(),
+          Vault.getPinLength(),
+        ]);
         if (alive) {
           setEncryptionEnabled(encrypted);
           setPinEnabled(pin);
+          setPinLength(pinSize);
           if (savedTheme === "light" || savedTheme === "dark") setTheme(savedTheme);
         }
 
@@ -209,9 +217,7 @@ export default function App() {
           await persist(loaded);
         } else if (raw.encrypted) {
           if (!encrypted) {
-            Alert.alert("Sin clave local", "No hay clave para abrir los datos. Se restaurará la demo.");
-            loaded = Seed.seedState();
-            await persist(loaded);
+            setLocked(true);
           } else if (pin) {
             stateRef.current = null;
             setState(null);
@@ -263,9 +269,15 @@ export default function App() {
   }, [pinEnabled, locked]);
 
   async function unlock(pin) {
-    if (!await Vault.verifyPin(pin)) {
+    let valid = false;
+    try {
+      valid = await Vault.verifyPin(pin);
+    } catch (error) {
+      valid = false;
+    }
+    if (!valid) {
       showToast("PIN incorrecto.");
-      return;
+      return false;
     }
     try {
       const plain = await Vault.decryptState(rawRef.current);
@@ -274,9 +286,49 @@ export default function App() {
       setState(clean);
       setLocked(false);
       showToast("App desbloqueada.");
+      return true;
     } catch (error) {
-      showToast("No se pudo abrir la información guardada.");
+      showToast("No se pudo abrir la información. Usa «¿Olvidaste tu PIN?» para restablecer.");
+      return false;
     }
+  }
+
+  function resetAccess() {
+    Alert.alert(
+      "Restablecer acceso",
+      "Se quitará el PIN y el cifrado. Si los datos estaban cifrados no se podrán recuperar; si no lo estaban, se conservarán. ¿Continuar?",
+      [
+        { text: "Cancelar", style: "cancel" },
+        {
+          text: "Restablecer",
+          style: "destructive",
+          onPress: async () => {
+            const raw = rawRef.current;
+            let keep = null;
+            try {
+              if (raw && !raw.encrypted) keep = V.normalizeState(raw);
+            } catch (error) {
+              keep = null;
+            }
+            await Vault.removePin();
+            await Vault.disableEncryption();
+            const next = keep || Seed.seedState();
+            stateRef.current = next;
+            setState(next);
+            setPinEnabled(false);
+            setPinLength(null);
+            setEncryptionEnabled(false);
+            setLocked(false);
+            try {
+              await persist(next);
+            } catch (error) {
+              // Sin acceso a almacenamiento igualmente se puede usar la app en memoria.
+            }
+            showToast(keep ? "Acceso restablecido." : "Acceso restablecido con la demo.");
+          },
+        },
+      ],
+    );
   }
 
   async function toggleTheme() {
@@ -534,13 +586,25 @@ export default function App() {
     if (mode === "create") {
       if (!/^\d{4,12}$/.test(pin)) return showToast("El PIN debe tener entre 4 y 12 dígitos.");
       if (pin !== confirm) return showToast("Los PIN no coinciden.");
-      await Vault.setupPin(pin);
+      try {
+        await Vault.setupPin(pin);
+      } catch (error) {
+        return showToast(error.message || "No se pudo guardar el PIN.");
+      }
       setPinEnabled(true);
+      setPinLength(pin.length);
       showToast("PIN local creado.");
     } else {
-      if (!await Vault.verifyPin(pin)) return showToast("PIN incorrecto.");
+      let valid = false;
+      try {
+        valid = await Vault.verifyPin(pin);
+      } catch (error) {
+        valid = false;
+      }
+      if (!valid) return showToast("PIN incorrecto.");
       await Vault.removePin();
       setPinEnabled(false);
+      setPinLength(null);
       showToast("PIN desactivado.");
     }
     closeDialog("pin");
@@ -609,7 +673,6 @@ export default function App() {
   return (
     <SafeAreaProvider>
       <StylesContext.Provider value={styles}>
-        <StatusBar style={theme === "light" ? "dark" : "light"} />
         <ExpoStatusBar style={theme === "light" ? "dark" : "light"} />
         <SafeAreaView style={styles.app} edges={["top", "left", "right"]}>
           {booting ? (
@@ -618,7 +681,13 @@ export default function App() {
               <Text style={styles.muted}>Abriendo tu Box local...</Text>
             </View>
           ) : locked ? (
-            <LockScreen styles={styles} pinEnabled={pinEnabled} onUnlock={unlock} />
+            <LockScreen
+              styles={styles}
+              pinEnabled={pinEnabled}
+              pinLength={pinLength}
+              onUnlock={unlock}
+              onForgot={resetAccess}
+            />
           ) : (
             <>
               <View style={styles.header}>
@@ -688,6 +757,7 @@ export default function App() {
           <PinDialog
             visible={dialogs.pin.visible}
             mode={dialogs.pin.mode}
+            pinLength={pinLength}
             onSubmit={submitPin}
             onClose={() => closeDialog("pin")}
           />

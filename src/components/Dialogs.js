@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from "react";
 import { Pressable, ScrollView, StyleSheet, Switch, Text, TextInput, View } from "react-native";
 import { Button, DialogShell, Field, StylesContext } from "./ui.js";
+import { PinDots, PinPad } from "./PinPad.js";
 
 const C = require("../core.js");
 
@@ -213,18 +214,29 @@ export function PlanDialog({ visible, initial, onSave, onClose }) {
   );
 }
 
-export function PinDialog({ visible, mode, onSubmit, onClose }) {
+export function PinDialog({ visible, mode, pinLength, onSubmit, onClose }) {
   const styles = useStyles();
   const [pin, setPin] = useState("");
   const [confirm, setConfirm] = useState("");
+  const [step, setStep] = useState("enter");
 
   useEffect(() => {
     if (!visible) return;
     setPin("");
     setConfirm("");
-  }, [visible]);
+    setStep("enter");
+  }, [visible, mode]);
 
   const creating = mode === "create";
+  const confirming = creating && step === "confirm";
+  const targetLength = confirming ? pin.length : creating ? 12 : pinLength || 12;
+  const value = confirming ? confirm : pin;
+  const setValue = confirming ? setConfirm : setPin;
+
+  function complete(next) {
+    onSubmit(pin, confirming ? next : confirm);
+  }
+
   return (
     <DialogShell
       visible={visible}
@@ -233,25 +245,67 @@ export function PinDialog({ visible, mode, onSubmit, onClose }) {
     >
       <Text style={styles.muted}>
         {creating
-          ? "El PIN bloquea la app al salir o reiniciar. No se guarda: solo se guarda su huella SHA-256."
+          ? confirming
+            ? "Repite el PIN para confirmarlo."
+            : "Elige un PIN de 4 a 12 dígitos. Se guarda una huella SHA-256, no el PIN."
           : "Escribe tu PIN actual para desactivar el bloqueo."}
       </Text>
-      <Field label={creating ? "Nuevo PIN (4 a 12 dígitos)" : "PIN actual"}>
-        <TextInput style={styles.input} value={pin} onChangeText={setPin} maxLength={12} keyboardType="number-pad" secureTextEntry placeholder="••••" placeholderTextColor={styles.muted.color} />
-      </Field>
-      {creating ? (
-        <Field label="Confirmar PIN">
-          <TextInput style={styles.input} value={confirm} onChangeText={setConfirm} maxLength={12} keyboardType="number-pad" secureTextEntry placeholder="••••" placeholderTextColor={styles.muted.color} />
-        </Field>
+      <PinDots
+        length={confirming ? pin.length : Math.max(pin.length, 4)}
+        filled={confirming ? confirm.length : pin.length}
+      />
+      <PinPad
+        value={value}
+        onChange={setValue}
+        maxLength={targetLength}
+        onComplete={
+          confirming
+            ? complete
+            : !creating && pinLength
+              ? (next) => onSubmit(next, "")
+              : undefined
+        }
+      />
+      {creating && !confirming ? (
+        <Button
+          label="Continuar"
+          onPress={() => {
+            setConfirm("");
+            setStep("confirm");
+          }}
+          disabled={pin.length < 4}
+        />
+      ) : null}
+      {!creating && !pinLength ? (
+        <Button
+          label="Desactivar PIN"
+          variant="danger"
+          onPress={() => onSubmit(pin, "")}
+          disabled={pin.length < 4}
+        />
       ) : null}
       <View style={styles.row}>
-        <Button label="Cancelar" variant="ghost" onPress={onClose} style={{ flex: 1 }} />
         <Button
-          label={creating ? "Crear PIN" : "Desactivar"}
-          variant={creating ? "primary" : "danger"}
-          onPress={() => onSubmit(pin, confirm)}
+          label={confirming ? "Atrás" : "Cancelar"}
+          variant="ghost"
+          onPress={
+            confirming
+              ? () => {
+                  setConfirm("");
+                  setStep("enter");
+                }
+              : onClose
+          }
           style={{ flex: 1 }}
         />
+        {confirming ? (
+          <Button
+            label="Crear PIN"
+            onPress={() => onSubmit(pin, confirm)}
+            disabled={confirm.length !== pin.length}
+            style={{ flex: 1 }}
+          />
+        ) : null}
       </View>
     </DialogShell>
   );

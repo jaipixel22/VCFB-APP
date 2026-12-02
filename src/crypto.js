@@ -1,12 +1,14 @@
 import * as Crypto from "expo-crypto";
 import * as SecureStore from "expo-secure-store";
 
+const DB = require("./db.js");
+const Pin = require("./pin.js");
+
 const DATA_KEY = "vcf_data_key";
-const PIN_SALT = "vcf_pin_salt";
-const PIN_HASH = "vcf_pin_hash";
-const STORE_OPTIONS = {
-  keychainAccessible: SecureStore.WHEN_UNLOCKED_THIS_DEVICE_ONLY,
-};
+const PIN_RECORD = "vcf_pin_record";
+const DB_PIN_KEY = "pin_record";
+const LEGACY_PIN_SALT = "vcf_pin_salt";
+const LEGACY_PIN_HASH = "vcf_pin_hash";
 
 function utf8ToBytes(input) {
   const text = String(input);
@@ -78,21 +80,29 @@ function bytesToHex(bytes) {
 }
 
 async function isEncryptionEnabled() {
-  return Boolean(await SecureStore.getItemAsync(DATA_KEY, STORE_OPTIONS));
+  try {
+    return Boolean(await SecureStore.getItemAsync(DATA_KEY));
+  } catch (error) {
+    return false;
+  }
 }
 
 async function enableEncryption() {
   const key = await Crypto.AESEncryptionKey.generate();
-  await SecureStore.setItemAsync(DATA_KEY, await key.encoded("base64"), STORE_OPTIONS);
+  await SecureStore.setItemAsync(DATA_KEY, await key.encoded("base64"));
   return key;
 }
 
 async function disableEncryption() {
-  await SecureStore.deleteItemAsync(DATA_KEY, STORE_OPTIONS);
+  try {
+    await SecureStore.deleteItemAsync(DATA_KEY);
+  } catch (error) {
+    // Si el almacén seguro no está disponible, no hay clave que borrar.
+  }
 }
 
 async function getDataKey() {
-  const encoded = await SecureStore.getItemAsync(DATA_KEY, STORE_OPTIONS);
+  const encoded = await SecureStore.getItemAsync(DATA_KEY);
   if (!encoded) return null;
   return Crypto.AESEncryptionKey.import(encoded, "base64");
 }
@@ -113,37 +123,134 @@ async function decryptState(envelope) {
   return JSON.parse(bytesToUtf8(plain));
 }
 
+function parseRecord(raw) {
+  if (!raw) return null;
+  try {
+    return Pin.normalizeRecord(JSON.parse(raw));
+  } catch (error) {
+    return null;
+  }
+}
+
+async function readSecureRecord() {
+  try {
+    return parseRecord(await SecureStore.getItemAsync(PIN_RECORD));
+  } catch (error) {
+    return null;
+  }
+}
+
+async function readDatabaseRecord() {
+  try {
+    return parseRecord(await DB.getSetting(DB_PIN_KEY));
+  } catch (error) {
+    return null;
+  }
+}
+
+async function persistRecord(record) {
+  const raw = JSON.stringify(record);
+  let saved = false;
+  try {
+    await SecureStore.setItemAsync(PIN_RECORD, raw);
+    saved = true;
+  } catch (error) {
+    // El almacén seguro puede fallar en algunos dispositivos; SQLite es el respaldo.
+  }
+  try {
+    await DB.setSetting(DB_PIN_KEY, raw);
+    saved = true;
+  } catch (error) {
+    // Si SQLite falla pero SecureStore guardó, el PIN sigue disponible.
+  }
+  if (!saved) throw new Error("No se pudo guardar el PIN en este teléfono.");
+  return record;
+}
+
+async function migrateLegacyRecord() {
+  try {
+    const [salt, hash] = await Promise.all([
+      SecureStore.getItemAsync(LEGACY_PIN_SALT),
+      SecureStore.getItemAsync(LEGACY_PIN_HASH),
+    ]);
+    if (!salt || !hash) return null;
+    const record = Pin.normalizeRecord({ v: 2, salt, hash, length: null });
+    if (!record) return null;
+    await persistRecord(record);
+    return record;
+  } catch (error) {
+    return null;
+  }
+}
+
+async function getPinRecord() {
+  const secure = await readSecureRecord();
+  if (secure) return secure;
+  const stored = await readDatabaseRecord();
+  if (stored) {
+    try {
+      await SecureStore.setItemAsync(PIN_RECORD, JSON.stringify(stored));
+    } catch (error) {
+      // Se puede seguir usando el registro de SQLite.
+    }
+    return stored;
+  }
+  return migrateLegacyRecord();
+}
+
 async function hasPin() {
-  return Boolean(await SecureStore.getItemAsync(PIN_HASH, STORE_OPTIONS));
+  return Boolean(await getPinRecord());
+}
+
+async function getPinLength() {
+  const record = await getPinRecord();
+  return record && record.length ? record.length : null;
 }
 
 async function setupPin(pin) {
-  if (!/^\d{4,12}$/.test(String(pin || ""))) throw new Error("El PIN debe tener entre 4 y 12 dígitos.");
+  const value = String(pin || "");
+  if (!Pin.isValidPin(value)) throw new Error("El PIN debe tener entre 4 y 12 dígitos.");
   const salt = bytesToHex(await Crypto.getRandomBytesAsync(16));
   const hash = await Crypto.digestStringAsync(
     Crypto.CryptoDigestAlgorithm.SHA256,
-    `${salt}:${pin}`,
+    Pin.pinPayload(salt, value),
     { encoding: Crypto.CryptoEncoding.HEX },
   );
-  await SecureStore.setItemAsync(PIN_SALT, salt, STORE_OPTIONS);
-  await SecureStore.setItemAsync(PIN_HASH, hash, STORE_OPTIONS);
+  await persistRecord({
+    v: 2,
+    salt,
+    hash,
+    length: value.length,
+    updatedAt: new Date().toISOString(),
+  });
+  await Promise.allSettled([
+    SecureStore.deleteItemAsync(LEGACY_PIN_SALT),
+    SecureStore.deleteItemAsync(LEGACY_PIN_HASH),
+  ]);
 }
 
 async function verifyPin(pin) {
-  const salt = await SecureStore.getItemAsync(PIN_SALT, STORE_OPTIONS);
-  const hash = await SecureStore.getItemAsync(PIN_HASH, STORE_OPTIONS);
-  if (!salt || !hash) return false;
-  const candidate = await Crypto.digestStringAsync(
-    Crypto.CryptoDigestAlgorithm.SHA256,
-    `${salt}:${pin}`,
-    { encoding: Crypto.CryptoEncoding.HEX },
-  );
-  return candidate === hash;
+  const record = await getPinRecord();
+  if (!record) return false;
+  try {
+    const candidate = await Crypto.digestStringAsync(
+      Crypto.CryptoDigestAlgorithm.SHA256,
+      Pin.pinPayload(record.salt, String(pin || "")),
+      { encoding: Crypto.CryptoEncoding.HEX },
+    );
+    return candidate === record.hash;
+  } catch (error) {
+    return false;
+  }
 }
 
 async function removePin() {
-  await SecureStore.deleteItemAsync(PIN_SALT, STORE_OPTIONS);
-  await SecureStore.deleteItemAsync(PIN_HASH, STORE_OPTIONS);
+  await Promise.allSettled([
+    SecureStore.deleteItemAsync(PIN_RECORD),
+    SecureStore.deleteItemAsync(LEGACY_PIN_SALT),
+    SecureStore.deleteItemAsync(LEGACY_PIN_HASH),
+    DB.setSetting(DB_PIN_KEY, ""),
+  ]);
 }
 
 module.exports = {
@@ -152,6 +259,7 @@ module.exports = {
   enableEncryption,
   encryptState,
   getDataKey,
+  getPinLength,
   hasPin,
   isEncryptionEnabled,
   removePin,
