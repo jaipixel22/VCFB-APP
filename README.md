@@ -2,6 +2,16 @@
 
 App de gestión para un box de entrenamiento, hecha con Expo SDK 58 y almacenamiento local (SQLite). No necesita backend.
 
+## Descargar el APK
+
+Cada cambio en `main` compila un APK automáticamente con GitHub Actions. La descarga está en la sección **Releases**:
+
+```text
+https://github.com/jaipixel22/VCFB-APP/releases/tag/apk-latest
+```
+
+El APK está firmado con la clave de depuración de Android: sirve para instalar y probar en un teléfono, no para publicar en Play Store.
+
 ## Desarrollo
 
 ```bash
