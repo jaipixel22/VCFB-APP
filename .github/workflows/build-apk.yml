@@ -10,7 +10,7 @@ on:
       - "app.json"
       - "babel.config.js"
       - "package.json"
-      - "yarn.lock"
+      - "package-lock.json"
       - "src/**"
       - "assets/**"
       - ".github/workflows/build-apk.yml"
@@ -36,7 +36,7 @@ jobs:
         uses: actions/setup-node@v4
         with:
           node-version: 22
-          cache: yarn
+          cache: npm
 
       - name: Set up Java
         uses: actions/setup-java@v4
@@ -45,10 +45,10 @@ jobs:
           java-version: 17
 
       - name: Install dependencies
-        run: yarn install --frozen-lockfile
+        run: npm ci
 
       - name: Run tests
-        run: yarn test
+        run: npm test
 
       - name: Generate Android project
         run: npx expo prebuild --platform android --clean --no-install
@@ -78,6 +78,7 @@ jobs:
           if-no-files-found: error
 
       - name: Publish APK release
+        if: github.ref == 'refs/heads/main'
         uses: softprops/action-gh-release@v2
         with:
           tag_name: apk-latest

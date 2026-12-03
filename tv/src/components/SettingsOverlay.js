@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from "react";
+import React, { useState } from "react";
 import {
   ActivityIndicator,
   Modal,
@@ -6,14 +6,12 @@ import {
   ScrollView,
   StyleSheet,
   Text,
-  TextInput,
   View,
 } from "react-native";
 import { colors } from "../theme.js";
-import { isValidRoomCode, normalizeServerUrl, saveTvConfig } from "../config.js";
-import { checkServer } from "../api.js";
+import { formatTvUrl } from "../address.js";
 
-function TvButton({ label, onPress, variant = "ghost", disabled }) {
+function TvButton({ label, onPress, variant = "ghost", disabled, hasTVPreferredFocus }) {
   const [focused, setFocused] = useState(false);
   const primary = variant === "primary";
 
@@ -21,6 +19,7 @@ function TvButton({ label, onPress, variant = "ghost", disabled }) {
     <Pressable
       accessibilityRole="button"
       disabled={disabled}
+      hasTVPreferredFocus={hasTVPreferredFocus}
       onPress={onPress}
       onFocus={() => setFocused(true)}
       onBlur={() => setFocused(false)}
@@ -36,65 +35,20 @@ function TvButton({ label, onPress, variant = "ghost", disabled }) {
   );
 }
 
-export function SettingsOverlay({ visible, config, onClose, onSaved }) {
-  const [serverUrl, setServerUrl] = useState("");
-  const [roomCode, setRoomCode] = useState("");
+export function SettingsOverlay({ visible, address, port, token, running, onClose, onRestart }) {
   const [error, setError] = useState("");
-  const [info, setInfo] = useState("");
   const [busy, setBusy] = useState(false);
-  const [testing, setTesting] = useState(false);
-  const [focusedField, setFocusedField] = useState("");
 
-  useEffect(() => {
-    if (!visible) return;
-    setServerUrl(config?.serverUrl || "");
-    setRoomCode(config?.roomCode || "");
-    setError("");
-    setInfo("");
-    setFocusedField("");
-  }, [visible, config]);
-
-  async function handleSave() {
-    setError("");
-    setInfo("");
-
-    const normalized = normalizeServerUrl(serverUrl);
-    if (!normalized) {
-      setError("Escribe la IP o dirección del servidor FastAPI.");
-      return;
-    }
-    if (!/^https?:\/\//i.test(normalized)) {
-      setError("La dirección debe empezar por http:// o https://.");
-      return;
-    }
-    if (!isValidRoomCode(roomCode)) {
-      setError("El código de sala debe tener 4 dígitos.");
-      return;
-    }
-
+  async function handleRestart() {
     setBusy(true);
+    setError("");
     try {
-      const saved = await saveTvConfig({ serverUrl: normalized, roomCode });
-      onSaved?.(saved);
-      onClose?.();
-    } catch (saveError) {
-      setError(saveError?.message || "No se pudo guardar la configuración.");
+      const ok = await onRestart(port);
+      if (!ok) {
+        setError("No se pudo reiniciar el receptor. Cierra la app de la TV y vuelve a abrirla.");
+      }
     } finally {
       setBusy(false);
-    }
-  }
-
-  async function handleTest() {
-    setError("");
-    setInfo("");
-    setTesting(true);
-    try {
-      await checkServer(serverUrl);
-      setInfo("Conexión correcta con el servidor.");
-    } catch (testError) {
-      setError(testError?.message || "No se pudo conectar con el servidor.");
-    } finally {
-      setTesting(false);
     }
   }
 
@@ -105,79 +59,64 @@ export function SettingsOverlay({ visible, config, onClose, onSaved }) {
         <View style={styles.card}>
           <ScrollView
             contentContainerStyle={styles.scroll}
-            keyboardShouldPersistTaps="handled"
             showsVerticalScrollIndicator={false}
           >
             <Text style={styles.eyebrow}>VICTORY CROSSFIT BOX</Text>
-            <Text style={styles.title}>
-              {config?.configured ? "Configuración de la TV" : "Configurar la TV"}
-            </Text>
+            <Text style={styles.title}>Receptor de la TV</Text>
             <Text style={styles.description}>
-              Escribe la IP de la PC que ejecuta el backend FastAPI y el código de sala de 4
-              dígitos que aparece en la esquina de la pizarra. No necesitas recompilar el APK.
+              Esta TV recibe el WOD directo del teléfono por el Wi-Fi del box, sin PC ni
+              internet. En el móvil abre VCFB-APP → WODs → ⚙ y escribe exactamente esta
+              dirección y su clave de acceso:
             </Text>
 
-            <Text style={styles.label}>Servidor FastAPI</Text>
-            <TextInput
-              style={[styles.input, focusedField === "server" && styles.inputFocused]}
-              value={serverUrl}
-              onChangeText={(text) => {
-                setServerUrl(text);
-                if (error) setError("");
-              }}
-              onFocus={() => setFocusedField("server")}
-              onBlur={() => setFocusedField("")}
-              placeholder="http://192.168.1.50:8000"
-              placeholderTextColor={colors.muted}
-              autoCapitalize="none"
-              autoCorrect={false}
-              keyboardType="url"
-            />
+            <View style={styles.addressBox}>
+              <Text style={styles.addressLabel}>DIRECCIÓN DE LA TV</Text>
+              <Text style={styles.addressText} allowFontScaling={false}>
+                {formatTvUrl(address, port) || "Obteniendo IP…"}
+              </Text>
+            </View>
 
-            <Text style={styles.label}>Código de sala</Text>
-            <TextInput
-              style={[styles.input, focusedField === "room" && styles.inputFocused]}
-              value={roomCode}
-              onChangeText={(text) => {
-                setRoomCode(text.replace(/\D/g, "").slice(0, 4));
-                if (error) setError("");
-              }}
-              onFocus={() => setFocusedField("room")}
-              onBlur={() => setFocusedField("")}
-              placeholder="4821"
-              placeholderTextColor={colors.muted}
-              keyboardType="number-pad"
-              maxLength={4}
-            />
+            <View style={styles.tokenBox}>
+              <Text style={styles.addressLabel}>CLAVE DE ACCESO (X-VCFB-Token)</Text>
+              <Text style={styles.tokenText} allowFontScaling={false}>
+                {token || "Obteniendo clave…"}
+              </Text>
+            </View>
 
-            {info ? <Text style={styles.infoText}>{info}</Text> : null}
+            <View style={styles.statusRow}>
+              <View style={[styles.dot, running ? styles.dotOn : styles.dotOff]} />
+              <Text style={styles.statusText}>
+                {running ? "Receptor activo, esperando el WOD" : "Receptor detenido"}
+              </Text>
+            </View>
+
             {error ? <Text style={styles.errorText}>{error}</Text> : null}
 
             <View style={styles.actions}>
+              <TvButton label="Cerrar" onPress={onClose} disabled={busy} />
               <TvButton
-                label={testing ? "Probando..." : "Probar conexión"}
-                onPress={handleTest}
-                disabled={testing || busy}
-              />
-              <TvButton label="Cancelar" onPress={onClose} disabled={busy} />
-              <TvButton
-                label={busy ? "Guardando..." : "Guardar y conectar"}
+                label={busy ? "Reiniciando..." : "Reiniciar receptor"}
                 variant="primary"
-                onPress={handleSave}
-                disabled={busy || testing}
+                hasTVPreferredFocus
+                onPress={handleRestart}
+                disabled={busy}
               />
             </View>
 
             {busy ? (
               <View style={styles.busyRow}>
                 <ActivityIndicator color={colors.accent} />
-                <Text style={styles.busyText}>Guardando configuración…</Text>
+                <Text style={styles.busyText}>Reiniciando el receptor…</Text>
               </View>
             ) : null}
 
             <Text style={styles.hint}>
-              Consejo: para volver a abrir este menú con el control remoto, navega hasta el
-              engranaje ⚙ de la esquina inferior derecha.
+              Escribe esta dirección una sola vez en el móvil. Consejo: reserva una IP fija
+              para la TV en el router para que la dirección no cambie.
+            </Text>
+            <Text style={styles.hint}>
+              Si el router tiene «aislamiento de clientes» (AP isolation), el teléfono no
+              podrá ver la TV aunque estén en la misma red.
             </Text>
           </ScrollView>
         </View>
@@ -199,7 +138,7 @@ const styles = StyleSheet.create({
   },
   card: {
     width: "92%",
-    maxWidth: 820,
+    maxWidth: 860,
     maxHeight: "88%",
     borderRadius: 24,
     borderWidth: 1,
@@ -228,33 +167,66 @@ const styles = StyleSheet.create({
     lineHeight: 24,
     marginBottom: 6,
   },
-  label: {
-    color: colors.text,
-    fontSize: 13,
-    fontWeight: "800",
-    letterSpacing: 1.2,
-    textTransform: "uppercase",
-    marginTop: 8,
+  addressBox: {
+    marginTop: 6,
+    borderRadius: 16,
+    borderWidth: 1,
+    borderColor: colors.accent,
+    backgroundColor: colors.accentSoft,
+    paddingHorizontal: 20,
+    paddingVertical: 16,
+    alignItems: "center",
   },
-  input: {
-    minHeight: 56,
-    borderRadius: 14,
+  addressLabel: {
+    color: colors.muted,
+    fontSize: 12,
+    fontWeight: "800",
+    letterSpacing: 2,
+  },
+  addressText: {
+    color: colors.text,
+    fontSize: 26,
+    fontWeight: "900",
+    letterSpacing: 1,
+    marginTop: 6,
+  },
+  tokenBox: {
+    borderRadius: 16,
     borderWidth: 1,
     borderColor: colors.border,
-    backgroundColor: colors.bg,
-    color: colors.text,
-    paddingHorizontal: 18,
-    fontSize: 19,
-  },
-  inputFocused: {
-    borderColor: colors.accent,
     backgroundColor: colors.surfaceAlt,
+    paddingHorizontal: 20,
+    paddingVertical: 14,
+    alignItems: "center",
   },
-  infoText: {
-    color: colors.success,
+  tokenText: {
+    color: colors.text,
+    fontSize: 24,
+    fontWeight: "900",
+    letterSpacing: 4,
+    marginTop: 6,
+  },
+  statusRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 10,
+    marginTop: 4,
+  },
+  dot: {
+    width: 12,
+    height: 12,
+    borderRadius: 6,
+  },
+  dotOn: {
+    backgroundColor: colors.success,
+  },
+  dotOff: {
+    backgroundColor: colors.warning,
+  },
+  statusText: {
+    color: colors.muted,
     fontSize: 15,
     fontWeight: "700",
-    marginTop: 4,
   },
   errorText: {
     color: colors.danger,
@@ -318,6 +290,6 @@ const styles = StyleSheet.create({
     color: colors.muted,
     fontSize: 13,
     lineHeight: 20,
-    marginTop: 18,
+    marginTop: 14,
   },
 });

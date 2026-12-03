@@ -114,7 +114,7 @@ function findWodForToday(wods, todayISO) {
   return candidates.find((wod) => Boolean(wod.pinned)) || candidates[0];
 }
 
-function buildWodPayload(wod, roomCode) {
+function buildWodPayload(wod) {
   const title = String(wod?.titulo || "").trim();
   if (!title) throw new Error("El WOD no tiene título.");
 
@@ -123,18 +123,12 @@ function buildWodPayload(wod, roomCode) {
     throw new Error("El WOD no tiene una fecha válida.");
   }
 
-  const room = String(roomCode || "").trim();
-  if (!/^\d{4}$/.test(room)) {
-    throw new Error("El código de sala debe tener 4 dígitos.");
-  }
-
   const blocks = parseBlocks(wod?.descripcion, wod?.tipo || "Entrenamiento");
   if (blocks.length === 0) {
     throw new Error("El WOD no tiene contenido para enviar.");
   }
 
   return {
-    roomCode: room,
     title: title.slice(0, 200),
     date,
     type: wod?.tipo ? String(wod.tipo).slice(0, 80) : null,

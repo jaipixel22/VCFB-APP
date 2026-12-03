@@ -10,6 +10,7 @@ import { colors } from "../theme.js";
 import { formatLongDate } from "../format.js";
 
 const { computeBoardLayout, groupBlocks } = require("../layout.js");
+const { formatTvAddress, formatTvUrl } = require("../address.js");
 
 function clamp(value, min, max) {
   return Math.min(max, Math.max(min, value));
@@ -37,7 +38,7 @@ function BlockCard({ block, bodyFontSize, titleFontSize, minHeight }) {
   );
 }
 
-export function WodBoard({ wod, roomCode, connection, onOpenSettings }) {
+export function WodBoard({ wod, address, port, token, serverRunning, onOpenSettings }) {
   const { width, height } = useWindowDimensions();
   const [gearFocused, setGearFocused] = useState(false);
 
@@ -78,9 +79,10 @@ export function WodBoard({ wod, roomCode, connection, onOpenSettings }) {
   const subtitleSize = clamp(Math.round(height * 0.014), 11, 18);
   const titleSize = clamp(Math.round(height * 0.032), 22, 42);
   const dateSize = clamp(Math.round(height * 0.018), 13, 24);
-  const roomLabelSize = clamp(Math.round(height * 0.012), 10, 16);
-  const roomCodeSize = clamp(Math.round(height * 0.03), 20, 40);
-  const online = connection === "connected";
+  const addressLabelSize = clamp(Math.round(height * 0.012), 10, 16);
+  const addressSize = clamp(Math.round(height * 0.017), 13, 22);
+  const online = Boolean(serverRunning);
+  const tvAddress = formatTvAddress(address, port) || "…";
 
   return (
     <View style={styles.root}>
@@ -120,23 +122,24 @@ export function WodBoard({ wod, roomCode, connection, onOpenSettings }) {
             allowFontScaling={false}
             numberOfLines={1}
           >
-            {formatLongDate(wod?.date) || "Configura el WOD desde la app"}
+            {formatLongDate(wod?.date) || "Envía el WOD desde la app del móvil"}
           </Text>
         </View>
 
         <View style={styles.headerRight}>
-          <View style={styles.roomPill}>
+          <View style={styles.addressPill}>
             <Text
-              style={[styles.roomLabel, { fontSize: roomLabelSize }]}
+              style={[styles.addressLabel, { fontSize: addressLabelSize }]}
               allowFontScaling={false}
             >
-              SALA
+              RECEPTOR
             </Text>
             <Text
-              style={[styles.roomCode, { fontSize: roomCodeSize }]}
+              style={[styles.addressValue, { fontSize: addressSize }]}
               allowFontScaling={false}
+              numberOfLines={1}
             >
-              {roomCode || "----"}
+              {tvAddress}
             </Text>
           </View>
           <View style={[styles.statusDot, online ? styles.dotOnline : styles.dotOffline]} />
@@ -171,17 +174,28 @@ export function WodBoard({ wod, roomCode, connection, onOpenSettings }) {
             style={[styles.emptyText, { fontSize: dateSize }]}
             allowFontScaling={false}
           >
-            Abre VCFB-APP → WODs → «Enviar WOD de hoy a TV».
+            Abre VCFB-APP → WODs → «📺 Enviar WOD de hoy a TV».
           </Text>
-          <View style={styles.emptyRoomPill}>
-            <Text style={styles.emptyRoomLabel} allowFontScaling={false}>
-              CÓDIGO DE SALA
+          <View style={styles.emptyAddressPill}>
+            <Text style={styles.emptyAddressLabel} allowFontScaling={false}>
+              ESCRIBE ESTA DIRECCIÓN EN EL MÓVIL
             </Text>
             <Text
-              style={[styles.emptyRoomCode, { fontSize: roomCodeSize }]}
+              style={[styles.emptyAddressValue, { fontSize: clamp(Math.round(height * 0.028), 18, 38) }]}
               allowFontScaling={false}
             >
-              {roomCode || "----"}
+              {formatTvUrl(address, port) || "Conectando…"}
+            </Text>
+          </View>
+          <View style={styles.emptyTokenPill}>
+            <Text style={styles.emptyAddressLabel} allowFontScaling={false}>
+              CLAVE DE ACCESO (X-VCFB-Token)
+            </Text>
+            <Text
+              style={[styles.emptyAddressValue, styles.tokenValue]}
+              allowFontScaling={false}
+            >
+              {token || "Obteniendo clave…"}
             </Text>
           </View>
         </View>
@@ -189,7 +203,7 @@ export function WodBoard({ wod, roomCode, connection, onOpenSettings }) {
 
       <Pressable
         accessibilityRole="button"
-        accessibilityLabel="Configurar servidor de la TV"
+        accessibilityLabel="Ajustes del receptor de la TV"
         onPress={onOpenSettings}
         onFocus={() => setGearFocused(true)}
         onBlur={() => setGearFocused(false)}
@@ -260,16 +274,15 @@ const styles = StyleSheet.create({
     textAlign: "center",
   },
   headerRight: {
-    flex: 0.8,
+    flex: 0.9,
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "flex-end",
     gap: 12,
   },
-  roomPill: {
-    flexDirection: "row",
-    alignItems: "baseline",
-    gap: 8,
+  addressPill: {
+    flexShrink: 1,
+    alignItems: "flex-end",
     borderWidth: 1,
     borderColor: colors.border,
     backgroundColor: colors.surface,
@@ -277,15 +290,15 @@ const styles = StyleSheet.create({
     paddingHorizontal: 12,
     paddingVertical: 6,
   },
-  roomLabel: {
+  addressLabel: {
     color: colors.muted,
     fontWeight: "800",
     letterSpacing: 1.4,
   },
-  roomCode: {
+  addressValue: {
     color: colors.text,
     fontWeight: "900",
-    letterSpacing: 3,
+    letterSpacing: 0.6,
   },
   statusDot: {
     width: 12,
@@ -347,29 +360,44 @@ const styles = StyleSheet.create({
     color: colors.muted,
     fontWeight: "700",
     textAlign: "center",
-    maxWidth: 780,
+    maxWidth: 860,
   },
-  emptyRoomPill: {
+  emptyAddressPill: {
     marginTop: 8,
     borderWidth: 1,
     borderColor: colors.accent,
     borderRadius: 16,
     paddingHorizontal: 28,
-    paddingVertical: 14,
+    paddingVertical: 16,
     alignItems: "center",
     backgroundColor: colors.accentSoft,
   },
-  emptyRoomLabel: {
+  emptyAddressLabel: {
     color: colors.muted,
     fontSize: 13,
     fontWeight: "800",
     letterSpacing: 2,
   },
-  emptyRoomCode: {
+  emptyAddressValue: {
     color: colors.text,
+    fontSize: 26,
     fontWeight: "900",
-    letterSpacing: 10,
+    letterSpacing: 1,
+    marginTop: 6,
+  },
+  emptyTokenPill: {
     marginTop: 4,
+    borderWidth: 1,
+    borderColor: colors.border,
+    borderRadius: 16,
+    paddingHorizontal: 28,
+    paddingVertical: 14,
+    alignItems: "center",
+    backgroundColor: colors.surface,
+  },
+  tokenValue: {
+    fontSize: 24,
+    letterSpacing: 4,
   },
   gearButton: {
     position: "absolute",

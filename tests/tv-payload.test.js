@@ -32,20 +32,21 @@ test("usa un bloque único cuando la descripción no tiene encabezados", () => {
   assert.equal(blocks[0].content, "5 rondas: 500 m remo, 20 sit-ups");
 });
 
-test("construye un payload válido para el backend/TV", () => {
-  const payload = buildWodPayload(WOD, "4821");
-  assert.equal(payload.roomCode, "4821");
+test("construye un payload válido para la TV", () => {
+  const payload = buildWodPayload(WOD);
   assert.equal(payload.title, WOD.titulo);
   assert.equal(payload.date, WOD.fecha);
   assert.equal(payload.type, "Fuerza");
   assert.equal(payload.blocks.length, 3);
   assert.equal(payload.source, "VCFB-APP");
   assert.ok(payload.sentAt);
+  assert.equal("roomCode" in payload, false);
 });
 
-test("rechaza códigos de sala que no tengan 4 dígitos", () => {
-  assert.throws(() => buildWodPayload(WOD, "12"), /4 dígitos/);
-  assert.throws(() => buildWodPayload(WOD, "abcd"), /4 dígitos/);
+test("rechaza WODs sin título, fecha o contenido", () => {
+  assert.throws(() => buildWodPayload({ ...WOD, titulo: " " }), /título/);
+  assert.throws(() => buildWodPayload({ ...WOD, fecha: "02/12/2026" }), /fecha/);
+  assert.throws(() => buildWodPayload({ ...WOD, descripcion: " " }), /contenido/);
 });
 
 test("encuentra el WOD de hoy y prioriza el anclado", () => {

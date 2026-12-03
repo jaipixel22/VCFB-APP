@@ -1,4 +1,4 @@
-import { normalizeServerUrl } from "./config.js";
+import { normalizeTvUrl, tvHealthUrl, tvWodUrl } from "./url.js";
 import { buildWodPayload } from "./wodPayload.js";
 
 const DEFAULT_TIMEOUT = 10000;
@@ -17,40 +17,48 @@ async function readError(response) {
   try {
     const body = await response.json();
     if (typeof body?.detail === "string") return body.detail;
+    if (typeof body?.error === "string") return body.error;
     if (Array.isArray(body?.detail) && body.detail[0]?.msg) return body.detail[0].msg;
   } catch (error) {
-    // El backend puede responder texto plano o vacío.
+    // La TV puede responder texto plano o vacío.
   }
   return "";
 }
 
-export async function sendWodToTv({ serverUrl, roomCode, wod, timeoutMs = DEFAULT_TIMEOUT }) {
-  const base = normalizeServerUrl(serverUrl);
-  if (!base) throw new Error("Configura la dirección del servidor de la TV.");
+export async function sendWodToTv({ tvUrl, token, wod, timeoutMs = DEFAULT_TIMEOUT }) {
+  const base = normalizeTvUrl(tvUrl);
+  if (!base) throw new Error("Configura la dirección que muestra la TV.");
+  const accessToken = String(token || "").trim();
+  if (!accessToken) throw new Error("Configura la clave de acceso que muestra la TV.");
 
-  const payload = buildWodPayload(wod, roomCode);
+  const payload = buildWodPayload(wod);
   const timeout = withTimeout(timeoutMs);
 
   try {
-    const response = await fetch(`${base}/api/tv/wod`, {
+    const response = await fetch(tvWodUrl(base), {
       method: "POST",
-      headers: { "Content-Type": "application/json" },
+      headers: {
+        "Content-Type": "application/json",
+        "X-VCFB-Token": accessToken,
+      },
       body: JSON.stringify(payload),
       signal: timeout.signal,
     });
 
     if (!response.ok) {
       const detail = await readError(response);
-      throw new Error(detail || `El servidor respondió ${response.status}.`);
+      throw new Error(detail || `La TV respondió ${response.status}.`);
     }
 
     return await response.json().catch(() => ({ ok: true }));
   } catch (error) {
     if (error?.name === "AbortError") {
-      throw new Error("La TV no respondió a tiempo. Revisa la red del box.");
+      throw new Error("La TV no respondió a tiempo. Revisa que esté encendida y en el mismo Wi-Fi.");
     }
     if (error instanceof TypeError) {
-      throw new Error("No se pudo conectar. Revisa la IP del servidor y el Wi-Fi.");
+      throw new Error(
+        "No se pudo conectar con la TV. Revisa la dirección y que ambos estén en el mismo Wi-Fi.",
+      );
     }
     throw error;
   } finally {
@@ -58,19 +66,34 @@ export async function sendWodToTv({ serverUrl, roomCode, wod, timeoutMs = DEFAUL
   }
 }
 
-export async function checkTvServer(serverUrl, timeoutMs = 7000) {
-  const base = normalizeServerUrl(serverUrl);
-  if (!base) throw new Error("Escribe la dirección del servidor.");
+export async function checkTvServer(tvUrl, token, timeoutMs = 7000) {
+  const base = normalizeTvUrl(tvUrl);
+  if (!base) throw new Error("Escribe la dirección que muestra la TV.");
 
   const timeout = withTimeout(timeoutMs);
 
   try {
-    const response = await fetch(`${base}/api/health`, { signal: timeout.signal });
-    if (!response.ok) throw new Error(`El servidor respondió ${response.status}.`);
+    const response = await fetch(tvHealthUrl(base), { signal: timeout.signal });
+    if (!response.ok) throw new Error(`La TV respondió ${response.status}.`);
+
+    const accessToken = String(token || "").trim();
+    if (accessToken) {
+      const authResponse = await fetch(tvWodUrl(base), {
+        headers: { "X-VCFB-Token": accessToken },
+        signal: timeout.signal,
+      });
+      if (authResponse.status === 401) {
+        throw new Error("La clave de acceso no es válida.");
+      }
+      if (!authResponse.ok) {
+        throw new Error(`La TV respondió ${authResponse.status}.`);
+      }
+    }
+
     return await response.json();
   } catch (error) {
     if (error?.name === "AbortError") {
-      throw new Error("El servidor no respondió a tiempo.");
+      throw new Error("La TV no respondió a tiempo.");
     }
     if (error instanceof TypeError) {
       throw new Error("No se pudo conectar con esa dirección.");

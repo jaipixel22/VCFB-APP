@@ -1,0 +1,7 @@
+{
+  "name": "tv-receiver",
+  "version": "1.0.0",
+  "description": "Receptor HTTP local para VCFB TV (sin servidor externo).",
+  "main": "index.js",
+  "private": true
+}

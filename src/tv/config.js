@@ -1,52 +1,56 @@
 import * as SecureStore from "expo-secure-store";
+import {
+  DEFAULT_TV_PORT,
+  isValidTvToken,
+  isValidTvUrl,
+  normalizeTvToken,
+  normalizeTvUrl,
+} from "./url.js";
 
-const SERVER_KEY = "vcfb_tv_server_url";
-const ROOM_KEY = "vcfb_tv_room_code";
+const ADDRESS_KEY = "vcfb_tv_address";
+const TOKEN_KEY = "vcfb_tv_token";
 
-export const DEFAULT_SERVER_URL = "http://192.168.1.100:8000";
-export const EMPTY_ROOM_CODE = "";
-
-export function normalizeServerUrl(value) {
-  let text = String(value || "").trim();
-  if (!text) return "";
-  if (!/^https?:\/\//i.test(text)) text = `http://${text}`;
-  return text.replace(/\/+$/, "");
-}
-
-export function isValidRoomCode(value) {
-  return /^\d{4}$/.test(String(value || "").trim());
-}
+export const EMPTY_TV_URL = "";
+export const EMPTY_TV_TOKEN = "";
+export {
+  DEFAULT_TV_PORT,
+  isValidTvToken,
+  isValidTvUrl,
+  normalizeTvToken,
+  normalizeTvUrl,
+};
 
 export async function loadTvConfig() {
-  const [serverUrl, roomCode] = await Promise.all([
-    SecureStore.getItemAsync(SERVER_KEY).catch(() => null),
-    SecureStore.getItemAsync(ROOM_KEY).catch(() => null),
+  const [storedAddress, storedToken] = await Promise.all([
+    SecureStore.getItemAsync(ADDRESS_KEY).catch(() => null),
+    SecureStore.getItemAsync(TOKEN_KEY).catch(() => null),
   ]);
+  const normalized = normalizeTvUrl(storedAddress);
+  const token = normalizeTvToken(storedToken);
 
   return {
-    serverUrl: normalizeServerUrl(serverUrl) || DEFAULT_SERVER_URL,
-    roomCode: isValidRoomCode(roomCode) ? String(roomCode).trim() : EMPTY_ROOM_CODE,
+    tvUrl: isValidTvUrl(normalized) ? normalized : EMPTY_TV_URL,
+    token: isValidTvToken(token) ? token : EMPTY_TV_TOKEN,
   };
 }
 
-export async function saveTvConfig({ serverUrl, roomCode }) {
-  const normalizedUrl = normalizeServerUrl(serverUrl);
-  const normalizedRoom = String(roomCode || "").trim();
+export async function saveTvConfig({ tvUrl, token }) {
+  const normalized = normalizeTvUrl(tvUrl);
+  const normalizedToken = normalizeTvToken(token);
 
-  if (!normalizedUrl) {
-    throw new Error("Escribe la dirección del servidor.");
+  if (!normalized) {
+    throw new Error("Escribe la dirección que muestra la TV.");
   }
-  if (!/^https?:\/\//i.test(normalizedUrl)) {
-    throw new Error("La dirección debe empezar por http:// o https://.");
+  if (!isValidTvUrl(normalized)) {
+    throw new Error("La dirección debe ser algo como http://192.168.1.80:8765.");
   }
-  if (!isValidRoomCode(normalizedRoom)) {
-    throw new Error("El código de sala debe tener 4 dígitos.");
+  if (!isValidTvToken(normalizedToken)) {
+    throw new Error("Escribe la clave de acceso que muestra la TV.");
   }
 
   await Promise.all([
-    SecureStore.setItemAsync(SERVER_KEY, normalizedUrl),
-    SecureStore.setItemAsync(ROOM_KEY, normalizedRoom),
+    SecureStore.setItemAsync(ADDRESS_KEY, normalized),
+    SecureStore.setItemAsync(TOKEN_KEY, normalizedToken),
   ]);
-
-  return { serverUrl: normalizedUrl, roomCode: normalizedRoom };
+  return { tvUrl: normalized, token: normalizedToken };
 }

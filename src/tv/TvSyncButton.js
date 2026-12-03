@@ -12,9 +12,11 @@ import {
   View,
 } from "react-native";
 import {
-  isValidRoomCode,
+  isValidTvToken,
+  isValidTvUrl,
   loadTvConfig,
-  normalizeServerUrl,
+  normalizeTvToken,
+  normalizeTvUrl,
   saveTvConfig,
 } from "./config.js";
 import { checkTvServer, sendWodToTv } from "./tvApi.js";
@@ -27,8 +29,6 @@ const TEXT = "#FFFFFF";
 const MUTED = "#A3A3A3";
 const SUCCESS = "#22C55E";
 const DANGER = "#F87171";
-
-const ALLOWED_ROLES = new Set(["coach", "admin", "owner", "entrenador", "administrador"]);
 
 function SettingsButton({ label, onPress, variant = "ghost", disabled }) {
   const isPrimary = variant === "primary";
@@ -51,14 +51,14 @@ function SettingsButton({ label, onPress, variant = "ghost", disabled }) {
   );
 }
 
-export function TvSyncButton({ wod, role }) {
+export function TvSyncButton({ wod }) {
   const [config, setConfig] = useState(null);
   const [configLoaded, setConfigLoaded] = useState(false);
   const [status, setStatus] = useState("idle");
   const [message, setMessage] = useState("");
   const [settingsOpen, setSettingsOpen] = useState(false);
-  const [draftServer, setDraftServer] = useState("");
-  const [draftRoom, setDraftRoom] = useState("");
+  const [draftAddress, setDraftAddress] = useState("");
+  const [draftToken, setDraftToken] = useState("");
   const [settingsError, setSettingsError] = useState("");
   const [settingsInfo, setSettingsInfo] = useState("");
   const [testing, setTesting] = useState(false);
@@ -74,7 +74,7 @@ export function TvSyncButton({ wod, role }) {
       })
       .catch(() => {
         if (!mounted) return;
-        setConfig({ serverUrl: "", roomCode: "" });
+        setConfig({ tvUrl: "", token: "" });
         setConfigLoaded(true);
       });
 
@@ -84,12 +84,13 @@ export function TvSyncButton({ wod, role }) {
     };
   }, []);
 
-  const needsSetup = configLoaded && (!config || !isValidRoomCode(config.roomCode));
+  const needsSetup =
+    configLoaded && (!isValidTvUrl(config?.tvUrl) || !isValidTvToken(config?.token));
 
   function openSettings() {
-    const current = config || { serverUrl: "", roomCode: "" };
-    setDraftServer(current.serverUrl || "");
-    setDraftRoom(current.roomCode || "");
+    const current = config || { tvUrl: "", token: "" };
+    setDraftAddress(current.tvUrl || "");
+    setDraftToken(current.token || "");
     setSettingsError("");
     setSettingsInfo("");
     setSettingsOpen(true);
@@ -113,18 +114,9 @@ export function TvSyncButton({ wod, role }) {
     setMessage("Enviando a la TV del box...");
 
     try {
-      const result = await sendWodToTv({
-        serverUrl: config.serverUrl,
-        roomCode: config.roomCode,
-        wod,
-      });
-      const clients = Number(result?.clients || 0);
+      await sendWodToTv({ tvUrl: config.tvUrl, token: config.token, wod });
       setStatus("success");
-      setMessage(
-        clients > 0
-          ? `WOD enviado a la TV del box (${clients} pantalla${clients === 1 ? "" : "s"}).`
-          : "WOD enviado a la TV del box.",
-      );
+      setMessage("WOD enviado a la TV del box.");
 
       if (timerRef.current) clearTimeout(timerRef.current);
       timerRef.current = setTimeout(() => {
@@ -140,28 +132,29 @@ export function TvSyncButton({ wod, role }) {
     setSettingsError("");
     setSettingsInfo("");
 
-    const serverUrl = normalizeServerUrl(draftServer);
-    if (!serverUrl) {
-      setSettingsError("Escribe la dirección del servidor (IP:puerto).");
+    const tvUrl = normalizeTvUrl(draftAddress);
+    const token = normalizeTvToken(draftToken);
+    if (!tvUrl) {
+      setSettingsError("Escribe la dirección que aparece en la TV.");
       return;
     }
-    if (!/^https?:\/\//i.test(serverUrl)) {
-      setSettingsError("La dirección debe empezar por http:// o https://.");
+    if (!isValidTvUrl(tvUrl)) {
+      setSettingsError("Debe ser algo como http://192.168.1.80:8765.");
       return;
     }
-    if (!isValidRoomCode(draftRoom)) {
-      setSettingsError("El código de sala debe tener 4 dígitos.");
+    if (!isValidTvToken(token)) {
+      setSettingsError("Escribe la clave de acceso que aparece en la TV.");
       return;
     }
 
     try {
-      const saved = await saveTvConfig({ serverUrl, roomCode: draftRoom });
+      const saved = await saveTvConfig({ tvUrl, token });
       setConfig(saved);
       setSettingsOpen(false);
       setStatus("idle");
       setMessage("");
     } catch (error) {
-      setSettingsError(error?.message || "No se pudo guardar la configuración.");
+      setSettingsError(error?.message || "No se pudo guardar la dirección.");
     }
   }
 
@@ -170,17 +163,14 @@ export function TvSyncButton({ wod, role }) {
     setSettingsInfo("");
     setTesting(true);
     try {
-      await checkTvServer(draftServer);
-      setSettingsInfo("Conexión correcta con el servidor.");
+      await checkTvServer(draftAddress, draftToken);
+      setSettingsInfo("TV encontrada y clave válida. Lista para recibir el WOD.");
     } catch (error) {
-      setSettingsError(error?.message || "No se pudo conectar con el servidor.");
+      setSettingsError(error?.message || "No se pudo conectar con la TV.");
     } finally {
       setTesting(false);
     }
   }
-
-  const normalizedRole = String(role || "").toLowerCase();
-  if (role && !ALLOWED_ROLES.has(normalizedRole)) return null;
 
   const toneStyle =
     status === "success" ? styles.successText : status === "error" ? styles.dangerText : styles.mutedText;
@@ -209,7 +199,7 @@ export function TvSyncButton({ wod, role }) {
 
         <Pressable
           accessibilityRole="button"
-          accessibilityLabel="Configurar servidor y código de TV"
+          accessibilityLabel="Configurar la dirección de la TV"
           onPress={openSettings}
           style={({ pressed }) => [styles.gearButton, pressed && styles.pressed]}
         >
@@ -220,7 +210,7 @@ export function TvSyncButton({ wod, role }) {
       {message ? <Text style={[styles.message, toneStyle]}>{message}</Text> : null}
       {needsSetup && !message ? (
         <Text style={[styles.message, styles.mutedText]}>
-          Configura la IP del servidor y el código de 4 dígitos que muestra la TV.
+          Conecta con la TV: toca ⚙ y escribe la dirección y la clave que aparecen en su pantalla.
         </Text>
       ) : null}
 
@@ -242,37 +232,38 @@ export function TvSyncButton({ wod, role }) {
             <View style={styles.modalCard}>
               <Text style={styles.modalTitle}>Conectar con la TV del box</Text>
               <Text style={styles.modalText}>
-                Guarda la IP del servidor FastAPI y el código de sala de 4 dígitos que verás en la
-                esquina de la TV.
+                La TV muestra su dirección (por ejemplo http://192.168.1.80:8765) y una
+                clave de acceso. Escríbelas aquí una sola vez: el WOD viaja directo del
+                teléfono a la TV por el Wi-Fi del box.
               </Text>
 
-              <Text style={styles.label}>Servidor</Text>
+              <Text style={styles.label}>Dirección de la TV</Text>
               <TextInput
                 style={styles.input}
-                value={draftServer}
+                value={draftAddress}
                 onChangeText={(text) => {
-                  setDraftServer(text);
+                  setDraftAddress(text);
                   if (settingsError) setSettingsError("");
                 }}
-                placeholder="http://192.168.1.50:8000"
+                placeholder="http://192.168.1.80:8765"
                 placeholderTextColor={MUTED}
                 autoCapitalize="none"
                 autoCorrect={false}
                 keyboardType="url"
               />
 
-              <Text style={styles.label}>Código de sala</Text>
+              <Text style={styles.label}>Clave de acceso</Text>
               <TextInput
                 style={styles.input}
-                value={draftRoom}
+                value={draftToken}
                 onChangeText={(text) => {
-                  setDraftRoom(text.replace(/\D/g, "").slice(0, 4));
+                  setDraftToken(text);
                   if (settingsError) setSettingsError("");
                 }}
-                placeholder="4821"
+                placeholder="Clave que aparece en la TV"
                 placeholderTextColor={MUTED}
-                keyboardType="number-pad"
-                maxLength={4}
+                autoCapitalize="none"
+                autoCorrect={false}
               />
 
               {settingsInfo ? <Text style={styles.infoText}>{settingsInfo}</Text> : null}

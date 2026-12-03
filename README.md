@@ -15,8 +15,8 @@ El APK está firmado con la clave de depuración de Android: sirve para instalar
 ## Desarrollo
 
 ```bash
-yarn install
-yarn start
+npm install
+npm start
 ```
 
 Abre el proyecto con Expo Go en el teléfono. La app funciona sin conexión después de la primera carga.
@@ -24,7 +24,7 @@ Abre el proyecto con Expo Go en el teléfono. La app funciona sin conexión desp
 Pruebas:
 
 ```bash
-yarn test
+npm test
 ```
 
 ## PIN local
@@ -69,25 +69,35 @@ Para una versión release firmada, configura un keystore y ejecuta `./gradlew as
 
 `assets/icon.png` es la V negra sobre fondo rojo `#D7262E`. `assets/adaptive-icon.png` contiene la V con fondo transparente y `app.json` aplica el rojo como color de fondo adaptativo.
 
-## Plataforma TV (pizarra digital)
+## Pizarra digital en la TV (envío directo)
 
-Este repositorio ahora incluye dos subproyectos independientes para reemplazar la pizarra física del box:
+La app incluye un botón **«📺 Enviar WOD de hoy a TV»** en la pantalla de **WODs**. El WOD viaja **directo del teléfono a la TV** por el Wi-Fi del box: no hay PC, no hay servidor y no hace falta internet.
+
+### Cómo funciona
 
 ```text
-backend/   FastAPI + WebSocket + SQLite (WOD activo por sala)
-tv/        App Expo dedicada a Android TV (APK independiente)
+VCFB-APP (móvil)
+   │  POST http://IP_DE_LA_TV:8765/api/tv/wod
+   ▼
+VCFB-TV (Android TV)
+   - pequeño receptor HTTP dentro de la propia TV
+   - guarda el último WOD en disco
+   - actualiza la pizarra al instante
 ```
 
-El móvil agrega un botón **«📺 Enviar WOD de hoy a TV»** en la pantalla de WODs. La configuración de IP y código de sala de 4 dígitos se guarda en SecureStore.
+- La TV muestra en pantalla su dirección (por ejemplo `http://192.168.1.80:8765`) y una clave de acceso.
+- El móvil envía el WOD una sola vez; la TV lo conserva aunque se reinicie.
+- No hay WebSocket ni backend en el camino: la TV es el receptor.
 
-### Arrancar el backend
+### Puesta en marcha
 
-```powershell
-cd backend
-.\run.ps1
-```
+1. Instala el APK de la TV en el Android TV del box (release `apk-tv-latest`).
+2. Conecta la TV y el teléfono al **mismo Wi-Fi** del box.
+3. Abre `VCFB-TV`: verás la dirección de la TV y su clave de acceso en pantalla.
+4. En el móvil: **WODs → ⚙**, escribe esa dirección (o solo la IP; el puerto `8765` se añade solo) y la clave de acceso.
+5. Pulsa **«📺 Enviar WOD de hoy a TV»**. La pizarra cambia al instante.
 
-El servidor queda en `http://IP_DEL_BOX:8000`. Más detalles en `backend/README.md`.
+La configuración se guarda en SecureStore: solo hay que escribirla una vez.
 
 ### Compilar la app de Android TV
 
@@ -95,22 +105,27 @@ El servidor queda en `http://IP_DEL_BOX:8000`. Más detalles en `backend/README.
 cd tv
 npm install
 npx expo prebuild --platform android
-```
-
-Para generar el APK:
-
-```powershell
-cd tv
-npm install -g eas-cli
-eas build -p android --profile preview
+cd android
+.\gradlew.bat assembleRelease
 ```
 
 O con el workflow de GitHub Actions: cada cambio en `tv/**` publica el APK en el release `apk-tv-latest`.
 
-### Flujo de uso
+### Solución de problemas
 
-1. La TV abre `VCFB-TV` y muestra el código de sala de 4 dígitos.
-2. En el móvil: WODs → ⚙ → IP del servidor + código de sala.
-3. Pulsar **«📺 Enviar WOD de hoy a TV»**.
-4. El backend guarda el WOD y lo emite por WebSocket a todas las TVs de esa sala.
+| Problema | Solución |
+|---|---|
+| El móvil no conecta con la TV | Comprueba que ambos están en el mismo Wi-Fi y que escribiste la IP que muestra la TV. |
+| La TV no aparece | Algunos routers tienen «aislamiento de clientes» (AP isolation): desactívalo para la red del box. |
+| La IP de la TV cambia | Reserva una IP fija para la TV en el router. |
+| El botón dice que no hay WOD | Crea o edita primero el WOD con la fecha de hoy. |
+| Puerto equivocado | La dirección del móvil debe incluir el puerto de la TV (`8765`); si escribes solo la IP, se añade solo. |
 
+## Proyectos del repositorio
+
+```text
+backend/   FastAPI + WebSocket + SQLite (opcional, modo anterior con PC)
+tv/        App Expo dedicada a Android TV (APK independiente, receptor directo)
+```
+
+`backend/` se conserva como alternativa para quien quiera un servidor central, pero **ya no es necesario** para usar la pizarra: el modo directo teléfono → TV es el flujo por defecto. Detalles en `backend/README.md` y `tv/README.md`.

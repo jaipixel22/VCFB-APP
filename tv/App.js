@@ -13,67 +13,83 @@ import * as NavigationBar from "expo-navigation-bar";
 import { StatusBar as ExpoStatusBar } from "expo-status-bar";
 import { WodBoard } from "./src/components/WodBoard.js";
 import { SettingsOverlay } from "./src/components/SettingsOverlay.js";
-import { loadTvConfig } from "./src/config.js";
-import { fetchActiveWod, openWodSocket } from "./src/api.js";
+import {
+  DEFAULT_PORT,
+  getLatestWodJson,
+  getReceiverState,
+  startReceiver,
+  stopReceiver,
+} from "./src/receiver.js";
 import { colors } from "./src/theme.js";
+
+const POLL_MS = 500;
 
 export default function App() {
   useKeepAwake();
 
-  const [config, setConfig] = useState(null);
   const [wod, setWod] = useState(null);
-  const [connection, setConnection] = useState("connecting");
+  const [receiver, setReceiver] = useState({
+    running: false,
+    port: DEFAULT_PORT,
+    address: "",
+    token: "",
+  });
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [booting, setBooting] = useState(true);
 
-  const configRef = useRef(null);
-  const socketRef = useRef(null);
+  const mountedRef = useRef(true);
+  const lastRawRef = useRef(null);
+  const portRef = useRef(DEFAULT_PORT);
+
+  const refreshReceiver = useCallback(async () => {
+    const state = await getReceiverState();
+    if (mountedRef.current) setReceiver(state);
+    return state;
+  }, []);
+
+  const boot = useCallback(
+    async (port) => {
+      const target = Number(port) || DEFAULT_PORT;
+      portRef.current = target;
+      await startReceiver(target);
+      await refreshReceiver();
+      if (mountedRef.current) setBooting(false);
+    },
+    [refreshReceiver],
+  );
 
   useEffect(() => {
-    let mounted = true;
-
-    (async () => {
-      const loaded = await loadTvConfig();
-      if (!mounted) return;
-
-      setConfig(loaded);
-      configRef.current = loaded;
-
-      if (!loaded.configured) {
-        setSettingsOpen(true);
-        setBooting(false);
-        setConnection("disconnected");
-        return;
-      }
-
-      try {
-        const active = await fetchActiveWod({
-          serverUrl: loaded.serverUrl,
-          roomCode: loaded.roomCode,
-        });
-        if (active && mounted) setWod(active);
-      } catch (error) {
-        // Sin red al arrancar: la TV sigue mostrando lo último que tenga.
-      }
-
-      if (mounted) {
-        setBooting(false);
-        socketRef.current?.close();
-        socketRef.current = openWodSocket({
-          serverUrl: loaded.serverUrl,
-          roomCode: loaded.roomCode,
-          onStatus: setConnection,
-          onWod: (nextWod) => {
-            if (nextWod) setWod(nextWod);
-          },
-        });
-      }
-    })();
+    mountedRef.current = true;
+    boot(DEFAULT_PORT);
 
     return () => {
-      mounted = false;
-      socketRef.current?.close();
-      socketRef.current = null;
+      mountedRef.current = false;
+      stopReceiver();
+    };
+  }, [boot]);
+
+  useEffect(() => {
+    let active = true;
+
+    const poll = async () => {
+      const raw = await getLatestWodJson();
+      if (!active || !raw || raw === lastRawRef.current) return;
+
+      try {
+        const parsed = JSON.parse(raw);
+        lastRawRef.current = raw;
+        if (mountedRef.current) setWod(parsed);
+      } catch (error) {
+        // Ignora payloads corruptos o incompletos.
+      }
+    };
+
+    const timer = setInterval(poll, POLL_MS);
+    poll();
+
+    return () => {
+      active = false;
+      clearInterval(timer);
     };
   }, []);
 
@@ -82,60 +98,48 @@ export default function App() {
 
     StatusBar.setHidden(true, "fade");
     NavigationBar.setVisibilityAsync("hidden").catch(() => {});
-    NavigationBar.setBehaviorAsync("overlay-swipe").catch(() => {});
-    NavigationBar.setBackgroundColorAsync(colors.bg).catch(() => {});
+    NavigationBar.setStyle("dark");
 
     return () => {
       StatusBar.setHidden(false, "fade");
+      NavigationBar.setVisibilityAsync("visible").catch(() => {});
     };
   }, []);
 
   useEffect(() => {
     const subscription = AppState.addEventListener("change", (state) => {
       if (state !== "active") return;
-      if (!configRef.current?.configured) return;
 
-      socketRef.current?.close();
-      socketRef.current = openWodSocket({
-        serverUrl: configRef.current.serverUrl,
-        roomCode: configRef.current.roomCode,
-        onStatus: setConnection,
-        onWod: (nextWod) => {
-          if (nextWod) setWod(nextWod);
-        },
-      });
+      (async () => {
+        const current = await getReceiverState();
+        if (!current.running) {
+          await startReceiver(portRef.current);
+        }
+        await refreshReceiver();
+      })();
     });
 
     return () => subscription.remove();
-  }, []);
+  }, [refreshReceiver]);
 
-  const connectTo = useCallback((nextConfig) => {
-    if (!nextConfig?.configured) return;
-    socketRef.current?.close();
-    socketRef.current = openWodSocket({
-      serverUrl: nextConfig.serverUrl,
-      roomCode: nextConfig.roomCode,
-      onStatus: setConnection,
-      onWod: (nextWod) => {
-        if (nextWod) setWod(nextWod);
-      },
-    });
-  }, []);
-
-  function handleSaved(saved) {
-    setConfig(saved);
-    configRef.current = saved;
-    setSettingsOpen(false);
-    setBooting(false);
-    connectTo(saved);
-  }
+  const restartReceiver = useCallback(
+    async (port) => {
+      const target = Number(port) || DEFAULT_PORT;
+      portRef.current = target;
+      await stopReceiver();
+      const ok = await startReceiver(target);
+      await refreshReceiver();
+      return ok;
+    },
+    [refreshReceiver],
+  );
 
   if (booting) {
     return (
       <View style={styles.center}>
         <ExpoStatusBar hidden />
         <ActivityIndicator size="large" color={colors.accent} />
-        <Text style={styles.bootText}>Conectando con la pizarra…</Text>
+        <Text style={styles.bootText}>Iniciando receptor de la pizarra…</Text>
       </View>
     );
   }
@@ -145,15 +149,20 @@ export default function App() {
       <ExpoStatusBar hidden />
       <WodBoard
         wod={wod}
-        roomCode={config?.roomCode}
-        connection={connection}
+        address={receiver.address}
+        port={receiver.port || DEFAULT_PORT}
+        token={receiver.token}
+        serverRunning={receiver.running}
         onOpenSettings={() => setSettingsOpen(true)}
       />
       <SettingsOverlay
         visible={settingsOpen}
-        config={config}
+        address={receiver.address}
+        port={receiver.port || DEFAULT_PORT}
+        token={receiver.token}
+        running={receiver.running}
         onClose={() => setSettingsOpen(false)}
-        onSaved={handleSaved}
+        onRestart={restartReceiver}
       />
     </View>
   );
