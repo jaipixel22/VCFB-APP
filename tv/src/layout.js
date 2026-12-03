@@ -1,6 +1,6 @@
 /**
  * Layout puro de la pizarra: columnas y tamaño de fuente adaptativo.
- * Sin scroll: se elige la fuente más grande que hace caber todos los bloques.
+ * Prioriza una letra grande; si no cabe en 1..3 columnas, marca `needsScroll`.
  */
 
 function clamp(value, min, max) {
@@ -62,8 +62,6 @@ function computeBoardLayout({
   cardPadding,
 }) {
   const list = Array.isArray(blocks) ? blocks : [];
-  const columns = chooseColumns(list.length);
-  const rows = Math.max(1, Math.ceil(list.length / columns));
 
   const safeWidth = Math.max(320, Number(width) || 0);
   const safeHeight = Math.max(240, Number(height) || 0);
@@ -79,10 +77,6 @@ function computeBoardLayout({
     : clamp(Math.round(base * 0.021), 10, 28);
   const safeHeader = Math.max(56, Number(headerHeight) || 0);
   const usableHeight = Math.max(120, safeHeight - safeHeader - pad * 2);
-  const columnWidth = (safeWidth - pad * 2 - colGap * (columns - 1)) / columns;
-  const slotHeight = (usableHeight - colGap * (rows - 1)) / rows;
-  const innerWidth = Math.max(80, columnWidth - cardPad * 2);
-  const innerHeight = Math.max(60, slotHeight - cardPad * 2 - 12);
 
   // Techo proporcional a la pantalla: evita que un texto corto se muestre
   // gigante en 1080p/4K y mantiene legible el WOD a distancia.
@@ -91,33 +85,54 @@ function computeBoardLayout({
     16,
     52,
   );
+  const minReadableFontSize = clamp(Math.round(maxBodyFontSize * 0.55), 12, 20);
 
-  let bodyFontSize = 12;
-  for (let size = maxBodyFontSize; size >= 12; size -= 1) {
-    const titleSize = Math.min(56, Math.max(14, Math.round(size * 1.1)));
-    const fits = list.every((block) => {
-      const titleHeight = estimateTextHeight(block?.title || "", innerWidth, titleSize, 1.15);
-      const contentHeight = estimateTextHeight(block?.content || "", innerWidth, size, 1.3);
-      return titleHeight + contentHeight + 10 <= innerHeight;
-    });
-    if (fits) {
-      bodyFontSize = size;
-      break;
+  function geometryFor(columns) {
+    const rows = Math.max(1, Math.ceil(list.length / columns));
+    const columnWidth = (safeWidth - pad * 2 - colGap * (columns - 1)) / columns;
+    const slotHeight = (usableHeight - colGap * (rows - 1)) / rows;
+    const innerWidth = Math.max(80, columnWidth - cardPad * 2);
+    const innerHeight = Math.max(60, slotHeight - cardPad * 2 - 12);
+    return { columns, rows, columnWidth, slotHeight, innerWidth, innerHeight };
+  }
+
+  function fontSizeFor(innerWidth, innerHeight) {
+    for (let size = maxBodyFontSize; size >= 12; size -= 1) {
+      const titleSize = Math.min(56, Math.max(14, Math.round(size * 1.1)));
+      const fits = list.every((block) => {
+        const titleHeight = estimateTextHeight(block?.title || "", innerWidth, titleSize, 1.15);
+        const contentHeight = estimateTextHeight(block?.content || "", innerWidth, size, 1.3);
+        return titleHeight + contentHeight + 10 <= innerHeight;
+      });
+      if (fits) return size;
+    }
+    return 12;
+  }
+
+  // Prueba 1..3 columnas y se queda con la que permita la letra más grande.
+  // Empata a favor de menos columnas; si ninguna alcanza el mínimo legible,
+  // mantiene esa fuente y la pizarra pasa a desplazarse con el control remoto.
+  const maxColumns = clamp(list.length, 1, 3);
+  let best = null;
+  for (let columns = 1; columns <= maxColumns; columns += 1) {
+    const geometry = geometryFor(columns);
+    const bodyFontSize = fontSizeFor(geometry.innerWidth, geometry.innerHeight);
+    if (!best || bodyFontSize > best.bodyFontSize) {
+      best = { ...geometry, bodyFontSize };
     }
   }
 
+  const needsScroll = best.bodyFontSize < minReadableFontSize;
+  const bodyFontSize = needsScroll ? minReadableFontSize : best.bodyFontSize;
+
   return {
-    columns,
-    rows,
+    ...best,
     bodyFontSize,
     titleFontSize: Math.min(56, Math.max(14, Math.round(bodyFontSize * 1.1))),
     padding: pad,
     gap: colGap,
     cardPadding: cardPad,
-    columnWidth,
-    slotHeight,
-    innerWidth,
-    innerHeight,
+    needsScroll,
   };
 }
 

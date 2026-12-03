@@ -1,6 +1,7 @@
-import React, { useMemo, useState } from "react";
+import React, { useMemo, useRef, useState } from "react";
 import {
   Pressable,
+  ScrollView,
   StyleSheet,
   Text,
   View,
@@ -16,9 +17,38 @@ function clamp(value, min, max) {
   return Math.min(max, Math.max(min, value));
 }
 
-function BlockCard({ block, bodyFontSize, titleFontSize, minHeight, padding, radius }) {
+function BlockCard({
+  block,
+  bodyFontSize,
+  titleFontSize,
+  minHeight,
+  padding,
+  radius,
+  fill,
+  focused,
+  hasTVPreferredFocus,
+  onFocus,
+  onPress,
+  onLayout,
+}) {
   return (
-    <View style={[styles.block, { minHeight, padding, borderRadius: radius }]}>
+    <Pressable
+      focusable
+      hasTVPreferredFocus={hasTVPreferredFocus}
+      onFocus={onFocus}
+      onPress={onPress}
+      onLayout={onLayout}
+      style={[
+        styles.block,
+        {
+          minHeight,
+          padding,
+          borderRadius: radius,
+          flex: fill ? 1 : undefined,
+        },
+        focused && styles.blockFocused,
+      ]}
+    >
       <Text
         style={[
           styles.blockTitle,
@@ -40,13 +70,16 @@ function BlockCard({ block, bodyFontSize, titleFontSize, minHeight, padding, rad
       >
         {block.content}
       </Text>
-    </View>
+    </Pressable>
   );
 }
 
 export function WodBoard({ wod, address, port, token, serverRunning, onOpenSettings }) {
   const { width, height } = useWindowDimensions();
   const [gearFocused, setGearFocused] = useState(false);
+  const [activeKey, setActiveKey] = useState(null);
+  const scrollRef = useRef(null);
+  const offsetsRef = useRef({});
 
   const blocks = useMemo(() => {
     const list = Array.isArray(wod?.blocks)
@@ -85,6 +118,19 @@ export function WodBoard({ wod, address, port, token, serverRunning, onOpenSetti
     () => groupBlocks(blocks, layout.columns),
     [blocks, layout.columns],
   );
+  const perColumn = Math.max(
+    1,
+    Math.ceil(blocks.length / Math.max(1, layout.columns)),
+  );
+
+  function focusBlock(key, index) {
+    setActiveKey(key);
+    const fallbackRow = Math.floor(index / Math.max(1, layout.columns));
+    const y =
+      offsetsRef.current[index] ??
+      Math.max(0, fallbackRow * (layout.slotHeight + boardGap));
+    scrollRef.current?.scrollTo({ y: Math.max(0, y - 8), animated: true });
+  }
 
   const brandSize = clamp(Math.round(Math.min(width / 52, height * 0.028)), 13, 30);
   const subtitleSize = clamp(Math.round(brandSize * 0.52), 8, 15);
@@ -186,80 +232,104 @@ export function WodBoard({ wod, address, port, token, serverRunning, onOpenSetti
         </View>
       </View>
 
-      {blocks.length > 0 ? (
-        <View
-          style={[
-            styles.board,
-            { paddingHorizontal: boardPadding, paddingBottom: boardPadding, gap: boardGap },
-          ]}
-        >
-          {columnGroups.map((group, columnIndex) => (
-            <View key={`column-${columnIndex}`} style={[styles.column, { gap: boardGap }]}>
-              {group.map((block, blockIndex) => (
-                <BlockCard
-                  key={`${columnIndex}-${blockIndex}-${block.title}`}
-                  block={block}
-                  bodyFontSize={layout.bodyFontSize}
-                  titleFontSize={layout.titleFontSize}
-                  minHeight={layout.slotHeight}
-                  padding={layout.cardPadding}
-                  radius={cardRadius}
-                />
-              ))}
+      <ScrollView
+        ref={scrollRef}
+        style={styles.boardScroll}
+        contentContainerStyle={[
+          styles.boardContent,
+          blocks.length > 0
+            ? { paddingHorizontal: boardPadding, paddingVertical: boardPadding }
+            : { padding: boardPadding * 2, justifyContent: "center", alignItems: "center" },
+        ]}
+        showsVerticalScrollIndicator={false}
+      >
+        {blocks.length > 0 ? (
+          <View
+            style={[
+              styles.boardRow,
+              { gap: boardGap, alignItems: layout.needsScroll ? "flex-start" : "stretch" },
+            ]}
+          >
+            {columnGroups.map((group, columnIndex) => (
+              <View key={`column-${columnIndex}`} style={[styles.column, { gap: boardGap }]}>
+                {group.map((block, blockIndex) => {
+                  const key = `${columnIndex}-${blockIndex}-${block.title}`;
+                  const index = columnIndex * perColumn + blockIndex;
+                  return (
+                    <BlockCard
+                      key={key}
+                      block={block}
+                      bodyFontSize={layout.bodyFontSize}
+                      titleFontSize={layout.titleFontSize}
+                      minHeight={layout.slotHeight}
+                      padding={layout.cardPadding}
+                      radius={cardRadius}
+                      fill={!layout.needsScroll}
+                      focused={activeKey === key}
+                      hasTVPreferredFocus={index === 0}
+                      onFocus={() => focusBlock(key, index)}
+                      onPress={() => focusBlock(key, index)}
+                      onLayout={(event) => {
+                        offsetsRef.current[index] = event.nativeEvent.layout.y;
+                      }}
+                    />
+                  );
+                })}
+              </View>
+            ))}
+          </View>
+        ) : (
+          <View style={[styles.empty, { gap: boardGap }]}>
+            <Text
+              style={[styles.emptyTitle, { fontSize: titleSize }]}
+              allowFontScaling={false}
+              numberOfLines={2}
+              adjustsFontSizeToFit
+              minimumFontScale={0.6}
+            >
+              ESPERANDO EL WOD DEL DÍA
+            </Text>
+            <Text
+              style={[styles.emptyText, { fontSize: dateSize }]}
+              allowFontScaling={false}
+            >
+              Abre VCFB-APP → WODs → «📺 Enviar WOD de hoy a TV».
+            </Text>
+            <View style={styles.emptyAddressPill}>
+              <Text style={styles.emptyAddressLabel} allowFontScaling={false}>
+                ESCRIBE ESTA DIRECCIÓN EN EL MÓVIL
+              </Text>
+              <Text
+                style={[styles.emptyAddressValue, { fontSize: clamp(Math.round(height * 0.028), 18, 38) }]}
+                allowFontScaling={false}
+                numberOfLines={1}
+                adjustsFontSizeToFit
+                minimumFontScale={0.7}
+              >
+                {formatTvUrl(address, port) || "Conectando…"}
+              </Text>
             </View>
-          ))}
-        </View>
-      ) : (
-        <View style={[styles.empty, { padding: boardPadding * 2, gap: boardGap }]}>
-          <Text
-            style={[styles.emptyTitle, { fontSize: titleSize }]}
-            allowFontScaling={false}
-            numberOfLines={2}
-            adjustsFontSizeToFit
-            minimumFontScale={0.6}
-          >
-            ESPERANDO EL WOD DEL DÍA
-          </Text>
-          <Text
-            style={[styles.emptyText, { fontSize: dateSize }]}
-            allowFontScaling={false}
-          >
-            Abre VCFB-APP → WODs → «📺 Enviar WOD de hoy a TV».
-          </Text>
-          <View style={styles.emptyAddressPill}>
-            <Text style={styles.emptyAddressLabel} allowFontScaling={false}>
-              ESCRIBE ESTA DIRECCIÓN EN EL MÓVIL
-            </Text>
-            <Text
-              style={[styles.emptyAddressValue, { fontSize: clamp(Math.round(height * 0.028), 18, 38) }]}
-              allowFontScaling={false}
-              numberOfLines={1}
-              adjustsFontSizeToFit
-              minimumFontScale={0.7}
-            >
-              {formatTvUrl(address, port) || "Conectando…"}
-            </Text>
+            <View style={styles.emptyTokenPill}>
+              <Text style={styles.emptyAddressLabel} allowFontScaling={false}>
+                CLAVE DE ACCESO (X-VCFB-Token)
+              </Text>
+              <Text
+                style={[
+                  styles.emptyAddressValue,
+                  styles.tokenValue,
+                  { fontSize: clamp(Math.round(height * 0.024), 14, 32) },
+                ]}
+                allowFontScaling={false}
+                numberOfLines={1}
+                adjustsFontSizeToFit
+                minimumFontScale={0.7}
+              >
+                {token || "Obteniendo clave…"}
+              </Text>
+            </View>
           </View>
-          <View style={styles.emptyTokenPill}>
-            <Text style={styles.emptyAddressLabel} allowFontScaling={false}>
-              CLAVE DE ACCESO (X-VCFB-Token)
-            </Text>
-            <Text
-              style={[
-                styles.emptyAddressValue,
-                styles.tokenValue,
-                { fontSize: clamp(Math.round(height * 0.024), 14, 32) },
-              ]}
-              allowFontScaling={false}
-              numberOfLines={1}
-              adjustsFontSizeToFit
-              minimumFontScale={0.7}
-            >
-              {token || "Obteniendo clave…"}
-            </Text>
-          </View>
-        </View>
-      )}
+        )}
+      </ScrollView>
 
       <Pressable
         accessibilityRole="button"
@@ -385,14 +455,18 @@ const styles = StyleSheet.create({
   dotOffline: {
     backgroundColor: colors.warning,
   },
-  board: {
+  boardScroll: {
     flex: 1,
+  },
+  boardContent: {
+    flexGrow: 1,
+  },
+  boardRow: {
+    flexGrow: 1,
     flexDirection: "row",
-    paddingTop: 22,
   },
   column: {
     flex: 1,
-    gap: 18,
     justifyContent: "space-between",
   },
   block: {
@@ -404,6 +478,9 @@ const styles = StyleSheet.create({
     borderLeftColor: colors.accent,
     padding: 22,
     overflow: "hidden",
+  },
+  blockFocused: {
+    borderColor: colors.accent,
   },
   blockTitle: {
     color: colors.accent,
@@ -420,7 +497,6 @@ const styles = StyleSheet.create({
     flex: 1,
     alignItems: "center",
     justifyContent: "center",
-    padding: 48,
     gap: 18,
   },
   emptyTitle: {

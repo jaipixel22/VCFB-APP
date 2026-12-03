@@ -62,6 +62,41 @@ test("adapta el tamaño de fuente y el espaciado al tamaño de la TV", () => {
   assert.equal(small.columns, 1);
 });
 
+test("usa más columnas cuando el texto no cabe a lo alto sin encoger la letra", () => {
+  const blocks = Array.from({ length: 6 }, (_, index) => ({
+    title: `Bloque ${index + 1}`,
+    content: "12 min AMRAP de burpees, kettlebell swings y box jumps. ".repeat(3),
+  }));
+  const layout = computeBoardLayout({
+    blocks,
+    width: 1920,
+    height: 1080,
+    headerHeight: 135,
+  });
+
+  assert.ok(layout.columns >= 2);
+  assert.ok(layout.columns <= 3);
+  assert.ok(layout.bodyFontSize >= 18);
+  assert.equal(layout.needsScroll, false);
+});
+
+test("mantiene la letra legible y activa el desplazamiento si no cabe", () => {
+  const layout = computeBoardLayout({
+    blocks: [
+      {
+        title: "Metcon",
+        content: "12 min AMRAP de burpees, kettlebell swings y box jumps. ".repeat(200),
+      },
+    ],
+    width: 1920,
+    height: 1080,
+    headerHeight: 135,
+  });
+
+  assert.equal(layout.needsScroll, true);
+  assert.ok(layout.bodyFontSize >= 12);
+});
+
 test("estima más líneas y altura para textos largos", () => {
   const shortLines = lineCount("21-15-9 thrusters", 800, 32);
   const longLines = lineCount("burpees y kettlebell swings ".repeat(30), 800, 32);

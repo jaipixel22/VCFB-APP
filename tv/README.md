@@ -9,7 +9,8 @@ tipografía adaptativa para leerla a 10–15 metros.
 
 - **Landscape 16:9** forzado y pantalla inmersiva (sin barras).
 - **Wakelock** con `expo-keep-awake`: la TV no entra en reposo durante la clase.
-- **Cero scroll**: 1–3 columnas y tamaño de fuente calculado para que todo quepa.
+- **Columnas automáticas**: 1–3 columnas según el alto disponible, con letra grande; si el
+  WOD excede la pantalla, se desplaza con las flechas del control remoto.
 - **Receptor propio** en la TV (`POST /api/tv/wod` en el puerto `8765`): el móvil le
   escribe directo, sin backend intermedio.
 - **Conserva el último WOD** en disco: si se reinicia la app o se cae el Wi-Fi, sigue
