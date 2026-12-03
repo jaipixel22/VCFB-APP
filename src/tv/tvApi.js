@@ -1,4 +1,4 @@
-import { normalizeTvUrl, tvHealthUrl, tvWodUrl } from "./url.js";
+import { normalizeTvToken, normalizeTvUrl, tvHealthUrl, tvWodUrl } from "./url.js";
 import { buildWodPayload } from "./wodPayload.js";
 
 const DEFAULT_TIMEOUT = 10000;
@@ -28,7 +28,7 @@ async function readError(response) {
 export async function sendWodToTv({ tvUrl, token, wod, timeoutMs = DEFAULT_TIMEOUT }) {
   const base = normalizeTvUrl(tvUrl);
   if (!base) throw new Error("Configura la dirección que muestra la TV.");
-  const accessToken = String(token || "").trim();
+  const accessToken = normalizeTvToken(token);
   if (!accessToken) throw new Error("Configura la clave de acceso que muestra la TV.");
 
   const payload = buildWodPayload(wod);
@@ -76,7 +76,7 @@ export async function checkTvServer(tvUrl, token, timeoutMs = 7000) {
     const response = await fetch(tvHealthUrl(base), { signal: timeout.signal });
     if (!response.ok) throw new Error(`La TV respondió ${response.status}.`);
 
-    const accessToken = String(token || "").trim();
+    const accessToken = normalizeTvToken(token);
     if (accessToken) {
       const authResponse = await fetch(tvWodUrl(base), {
         headers: { "X-VCFB-Token": accessToken },

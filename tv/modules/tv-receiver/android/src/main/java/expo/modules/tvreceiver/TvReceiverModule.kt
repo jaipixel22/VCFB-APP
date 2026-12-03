@@ -214,13 +214,14 @@ class TvReceiverModule : Module() {
   }
 
   private fun isAuthorized(lines: List<String>): Boolean {
-    val expected = token
+    val expected = token.lowercase(Locale.ROOT)
     if (expected.isEmpty()) return false
     val supplied = lines
       .drop(1)
       .firstOrNull { it.substringBefore(':').trim().equals(TOKEN_HEADER, ignoreCase = true) }
       ?.substringAfter(':', "")
       ?.trim()
+      ?.lowercase(Locale.ROOT)
       ?: return false
     return constantTimeEquals(supplied, expected)
   }

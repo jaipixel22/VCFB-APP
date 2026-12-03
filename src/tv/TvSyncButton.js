@@ -262,8 +262,10 @@ export function TvSyncButton({ wod }) {
                 }}
                 placeholder="Clave que aparece en la TV"
                 placeholderTextColor={MUTED}
-                autoCapitalize="none"
+                autoCapitalize="characters"
                 autoCorrect={false}
+                spellCheck={false}
+                maxLength={128}
               />
 
               {settingsInfo ? <Text style={styles.infoText}>{settingsInfo}</Text> : null}

@@ -33,7 +33,9 @@ test("construye las rutas del receptor de la TV", () => {
 test("valida y normaliza la clave de acceso de la TV", () => {
   const token = "a1b2c3d4e5f60789";
   assert.equal(normalizeTvToken("  " + token + "  "), token);
+  assert.equal(normalizeTvToken(token.toUpperCase()), token);
   assert.equal(isValidTvToken(token), true);
+  assert.equal(isValidTvToken(token.toUpperCase()), true);
   assert.equal(isValidTvToken("abc-123_XYZ"), true);
   assert.equal(isValidTvToken("corta"), false);
   assert.equal(isValidTvToken("con espacios"), false);

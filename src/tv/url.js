@@ -7,7 +7,9 @@ const DEFAULT_TV_PORT = 8765;
 const TV_TOKEN_RE = /^[A-Za-z0-9_-]{6,128}$/;
 
 function normalizeTvToken(value) {
-  return String(value || "").trim();
+  // La TV genera la clave en minúsculas; el teléfono puede escribirla en
+  // mayúsculas, así que se unifica antes de validarla o enviarla.
+  return String(value || "").trim().toLowerCase();
 }
 
 function isValidTvToken(value) {
