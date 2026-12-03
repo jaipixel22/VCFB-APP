@@ -1,8 +1,10 @@
-import TvReceiver from "../modules/tv-receiver/index.js";
+import TvReceiver, { isAvailable } from "../modules/tv-receiver/index.js";
+import { DEFAULT_PORT } from "./address.js";
 
-export const DEFAULT_PORT = 8765;
+export { DEFAULT_PORT };
 
 export async function startReceiver(port = DEFAULT_PORT) {
+  if (!isAvailable) return false;
   try {
     return Boolean(await TvReceiver.start(port));
   } catch (error) {

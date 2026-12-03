@@ -16,6 +16,7 @@ os.environ["VCFB_DB_PATH"] = os.path.join(_TMP, "test.db")
 from fastapi.testclient import TestClient  # noqa: E402
 
 from app.main import app  # noqa: E402
+from app import store  # noqa: E402
 
 client = TestClient(app)
 
@@ -108,3 +109,22 @@ def test_clear_active_wod():
     removed = client.delete("/api/tv/wod", params={"room": "8888"})
     assert removed.status_code == 200
     assert client.get("/api/tv/wod", params={"room": "8888"}).status_code == 404
+
+
+def test_get_active_wod_without_rooms_returns_404(monkeypatch):
+    monkeypatch.setattr(store, "list_active", lambda: [])
+    response = client.get("/api/tv/wod")
+    assert response.status_code == 404
+    assert "No hay WOD activo" in response.json()["detail"]
+
+
+def test_delete_missing_room_returns_404():
+    response = client.delete("/api/tv/wod", params={"room": "9999"})
+    assert response.status_code == 404
+    assert "No hay WOD activo" in response.json()["detail"]
+
+
+def test_room_query_rejects_invalid_codes():
+    assert client.get("/api/tv/wod", params={"room": "12"}).status_code == 422
+    assert client.get("/api/tv/wod", params={"room": "abcd"}).status_code == 422
+    assert client.delete("/api/tv/wod", params={"room": "123"}).status_code == 422

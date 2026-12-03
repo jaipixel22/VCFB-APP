@@ -40,3 +40,9 @@ test("valida y normaliza la clave de acceso de la TV", () => {
   assert.equal(isValidTvToken(""), false);
   assert.equal(isValidTvToken(null), false);
 });
+
+test("el puerto de la TV coincide entre el móvil y la app de TV", () => {
+  const TvAddress = require("../tv/src/address.js");
+  assert.equal(DEFAULT_TV_PORT, 8765);
+  assert.equal(TvAddress.DEFAULT_PORT, DEFAULT_TV_PORT);
+});

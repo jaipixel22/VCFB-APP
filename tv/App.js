@@ -73,7 +73,17 @@ export default function App() {
 
     const poll = async () => {
       const raw = await getLatestWodJson();
-      if (!active || !raw || raw === lastRawRef.current) return;
+      if (!active) return;
+
+      if (raw === null || raw === "") {
+        if (lastRawRef.current !== null) {
+          lastRawRef.current = null;
+          if (mountedRef.current) setWod(null);
+        }
+        return;
+      }
+
+      if (raw === lastRawRef.current) return;
 
       try {
         const parsed = JSON.parse(raw);

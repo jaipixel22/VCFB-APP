@@ -29,7 +29,7 @@ npm test
 
 ## PIN local
 
-- El PIN se guarda como una huella PBKDF2-HMAC-SHA256 (100 000 iteraciones) con sal, nunca en texto plano. Se exigen al menos 6 dígitos.
+- El PIN se deriva con PBKDF2-HMAC-SHA256 (100 000 iteraciones) y una sal aleatoria de 128 bits; nunca se guarda en texto plano. Se exigen al menos 6 dígitos.
 - Se almacena únicamente en SecureStore. Los registros antiguos guardados en SQLite se migran al almacén seguro y se borran de la base de datos.
 - La entrada usa un teclado numérico tipo pantalla de bloqueo. Si se conoce la longitud del PIN, se desbloquea automáticamente al completar los dígitos.
 - «¿Olvidaste tu PIN?» permite restablecer el acceso. Si los datos estaban cifrados, no se pueden recuperar sin la clave; si no estaban cifrados, se conservan.

@@ -5,3 +5,7 @@ dist/
 /ios/
 *.log
 .env
+*.apk
+*.aab
+*.jks
+*.keystore

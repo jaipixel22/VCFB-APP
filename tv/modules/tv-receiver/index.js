@@ -1,5 +1,7 @@
-import { requireNativeModule } from "expo-modules-core";
+import { requireOptionalNativeModule } from "expo-modules-core";
 
-const TvReceiver = requireNativeModule("TvReceiver");
+const TvReceiver = requireOptionalNativeModule("TvReceiver");
+
+export const isAvailable = Boolean(TvReceiver);
 
 export default TvReceiver;

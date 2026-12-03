@@ -101,7 +101,7 @@ python -m pytest -q
 
 ## Variables de entorno
 
-Copia `.env.example` a `.env` si necesitas cambiar la ubicación de la base o CORS.
+Copia `.env.example` a `backend/.env` si necesitas cambiar la ubicación de la base o CORS. El backend carga ese archivo automáticamente al arrancar (`load_dotenv()`), tanto con `run.ps1` como con `uvicorn`.
 
 | Variable | Default | Uso |
 |---|---|---|

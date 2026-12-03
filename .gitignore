@@ -17,3 +17,13 @@ backend/data/
 # Android TV: proyectos nativos generados por expo prebuild
 tv/android/
 tv/ios/
+
+# Proyectos nativos de la raíz generados por expo prebuild
+/android/
+/ios/
+
+# APK, bundles de Play Store y material de firma
+*.apk
+*.aab
+*.jks
+*.keystore

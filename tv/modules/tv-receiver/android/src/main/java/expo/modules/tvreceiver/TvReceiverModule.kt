@@ -9,10 +9,15 @@ import java.io.ByteArrayOutputStream
 import java.io.File
 import java.io.InputStream
 import java.net.Inet4Address
+import java.net.InetSocketAddress
 import java.net.NetworkInterface
 import java.net.ServerSocket
 import java.net.Socket
+import java.text.SimpleDateFormat
 import java.util.Collections
+import java.util.Locale
+import java.util.concurrent.ExecutorService
+import java.util.concurrent.Executors
 
 /**
  * Receptor HTTP que corre dentro de la propia Android TV.
@@ -24,6 +29,7 @@ import java.util.Collections
 class TvReceiverModule : Module() {
   private var serverSocket: ServerSocket? = null
   private var serverThread: Thread? = null
+  private var clientPool: ExecutorService? = null
 
   @Volatile private var running = false
   @Volatile private var listenPort = 0
@@ -91,8 +97,11 @@ class TvReceiverModule : Module() {
     if (requestedPort !in 1024..65535) return false
 
     return try {
-      val server = ServerSocket(requestedPort)
+      val server = ServerSocket()
       server.reuseAddress = true
+      server.bind(InetSocketAddress(requestedPort))
+      val pool = Executors.newFixedThreadPool(MAX_CLIENTS)
+      clientPool = pool
       serverSocket = server
       listenPort = requestedPort
       running = true
@@ -103,9 +112,14 @@ class TvReceiverModule : Module() {
             server.accept()
           } catch (error: Exception) {
             if (running) Log.w(TAG, "Fallo al aceptar conexion", error)
+            running = false
+            listenPort = 0
+            serverSocket = null
+            pool.shutdown()
+            if (clientPool === pool) clientPool = null
             break
           }
-          Thread { handleClient(client) }.start()
+          pool.execute { handleClient(client) }
         }
       }, "vcfb-tv-receiver").also { it.start() }
 
@@ -115,17 +129,22 @@ class TvReceiverModule : Module() {
       running = false
       listenPort = 0
       serverSocket = null
+      clientPool?.shutdownNow()
+      clientPool = null
       false
     }
   }
 
   private fun stopServer() {
     running = false
+    listenPort = 0
     try {
       serverSocket?.close()
     } catch (_: Exception) {
       // Ignorado a proposito.
     }
+    clientPool?.shutdownNow()
+    clientPool = null
     serverSocket = null
     serverThread = null
   }
@@ -227,7 +246,31 @@ class TvReceiverModule : Module() {
     if (body.isBlank()) return false
     return try {
       val json = JSONObject(body)
-      json.has("title") && json.has("date")
+      val title = json.optString("title", "").trim()
+      val date = json.optString("date", "").trim()
+      if (title.isEmpty() || title.length > 200) return false
+      if (!DATE_RE.matches(date) || !isValidIsoDate(date)) return false
+
+      val blocks = json.optJSONArray("blocks") ?: return false
+      if (blocks.length() < 1 || blocks.length() > 24) return false
+      for (index in 0 until blocks.length()) {
+        val block = blocks.optJSONObject(index) ?: return false
+        val blockTitle = block.optString("title", "")
+        val content = block.optString("content", "").trim()
+        if (blockTitle.length > 80) return false
+        if (content.isEmpty() || content.length > 5000) return false
+      }
+      true
+    } catch (_: Exception) {
+      false
+    }
+  }
+
+  private fun isValidIsoDate(value: String): Boolean {
+    return try {
+      val format = SimpleDateFormat("yyyy-MM-dd", Locale.US)
+      format.isLenient = false
+      format.parse(value) != null
     } catch (_: Exception) {
       false
     }
@@ -236,8 +279,17 @@ class TvReceiverModule : Module() {
   @Synchronized
   private fun saveLatest(body: String) {
     latestJson = body
+    val target = storageFile ?: return
     try {
-      storageFile?.writeText(body, Charsets.UTF_8)
+      val temp = File(target.parentFile, "${target.name}.tmp")
+      temp.writeText(body, Charsets.UTF_8)
+      if (!temp.renameTo(target)) {
+        target.delete()
+        if (!temp.renameTo(target)) {
+          temp.delete()
+          Log.w(TAG, "No se pudo reemplazar el WOD persistido")
+        }
+      }
     } catch (error: Exception) {
       Log.w(TAG, "No se pudo persistir el WOD", error)
     }
@@ -350,6 +402,8 @@ class TvReceiverModule : Module() {
     private const val LF = 10.toByte()
     private const val MAX_HEADERS = 64 * 1024
     private const val MAX_BODY = 1024 * 1024
+    private const val MAX_CLIENTS = 8
+    private val DATE_RE = Regex("^\\d{4}-\\d{2}-\\d{2}$")
     private const val TOKEN_HEADER = "X-VCFB-Token"
     private const val PREFS_NAME = "vcfb_tv_receiver"
     private const val TOKEN_KEY = "token"
