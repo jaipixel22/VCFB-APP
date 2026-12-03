@@ -6,3 +6,14 @@ web-build/
 *.log
 .DS_Store
 .env
+
+# Backend FastAPI
+backend/.venv/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+backend/data/
+
+# Android TV: proyectos nativos generados por expo prebuild
+tv/android/
+tv/ios/

@@ -2,6 +2,7 @@ import React, { useMemo, useState } from "react";
 import { FlatList, ScrollView, Text, TextInput, View } from "react-native";
 import { Badge, Button, Card, Empty, StylesContext } from "../components/ui.js";
 import { PaymentCard, PersonCard, PlanCard, WodCard } from "../components/cards.js";
+import { TvSyncButton } from "../tv/TvSyncButton.js";
 
 const C = require("../core.js");
 const { formatMoney } = require("../format.js");
@@ -296,6 +297,12 @@ export function WodsScreen({ state, onAddWod, onEdit, onDelete }) {
   const [search, setSearch] = useState("");
   const [typeFilter, setTypeFilter] = useState("all");
 
+  const todaysWod = useMemo(() => {
+    const today = C.todayISO();
+    const candidates = (state.wods || []).filter((wod) => String(wod.fecha) === today);
+    return candidates.find((wod) => Boolean(wod.pinned)) || candidates[0] || null;
+  }, [state.wods]);
+
   const types = useMemo(() => {
     const unique = new Set();
     for (const wod of state.wods || []) {
@@ -329,6 +336,7 @@ export function WodsScreen({ state, onAddWod, onEdit, onDelete }) {
         </View>
         <Button label="+ WOD" small onPress={onAddWod} />
       </View>
+      <TvSyncButton wod={todaysWod} />
       <TextInput
         style={styles.input}
         value={search}

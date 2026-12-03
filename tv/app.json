@@ -1,0 +1,34 @@
+{
+  "expo": {
+    "name": "VCFB TV",
+    "slug": "vcfb-tv",
+    "version": "1.0.0",
+    "description": "Pizarra digital de Victory CrossFit Box para Android TV.",
+    "orientation": "landscape",
+    "userInterfaceStyle": "dark",
+    "backgroundColor": "#0A0A0A",
+    "primaryColor": "#E11D48",
+    "icon": "./assets/icon.png",
+    "splash": {
+      "image": "./assets/splash.png",
+      "resizeMode": "contain",
+      "backgroundColor": "#0A0A0A"
+    },
+    "android": {
+      "package": "com.victorybox.tv",
+      "versionCode": 1,
+      "usesCleartextTraffic": true,
+      "adaptiveIcon": {
+        "foregroundImage": "./assets/adaptive-icon.png",
+        "backgroundColor": "#0A0A0A"
+      }
+    },
+    "plugins": [
+      "expo-secure-store",
+      "./plugins/withAndroidTv"
+    ],
+    "experiments": {
+      "typedRoutes": false
+    }
+  }
+}

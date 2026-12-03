@@ -1,0 +1,66 @@
+name: Build TV APK (latest)
+
+on:
+  push:
+    branches: ["main"]
+    paths:
+      - "tv/**"
+      - ".github/workflows/build-tv-apk.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: build-tv-apk
+  cancel-in-progress: true
+
+jobs:
+  build-tv-apk:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+          cache: "npm"
+          cache-dependency-path: tv/package-lock.json
+
+      - name: Install dependencies
+        working-directory: tv
+        run: npm ci
+
+      - name: Run TV tests
+        working-directory: tv
+        run: npm test
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: "temurin"
+          java-version: "17"
+
+      - name: Prebuild Android project
+        working-directory: tv
+        run: npx expo prebuild --platform android --clean
+
+      - name: Build release APK
+        working-directory: tv/android
+        run: ./gradlew --no-daemon assembleRelease
+
+      - name: Upload artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: vcfb-tv-release
+          path: tv/android/app/build/outputs/apk/release/app-release.apk
+
+      - name: Publish release (apk-tv-latest)
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: apk-tv-latest
+          name: Latest TV APK (test build)
+          prerelease: true
+          files: tv/android/app/build/outputs/apk/release/app-release.apk

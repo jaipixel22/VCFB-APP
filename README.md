@@ -68,3 +68,49 @@ Para una versión release firmada, configura un keystore y ejecuta `./gradlew as
 ## Logo
 
 `assets/icon.png` es la V negra sobre fondo rojo `#D7262E`. `assets/adaptive-icon.png` contiene la V con fondo transparente y `app.json` aplica el rojo como color de fondo adaptativo.
+
+## Plataforma TV (pizarra digital)
+
+Este repositorio ahora incluye dos subproyectos independientes para reemplazar la pizarra física del box:
+
+```text
+backend/   FastAPI + WebSocket + SQLite (WOD activo por sala)
+tv/        App Expo dedicada a Android TV (APK independiente)
+```
+
+El móvil agrega un botón **«📺 Enviar WOD de hoy a TV»** en la pantalla de WODs. La configuración de IP y código de sala de 4 dígitos se guarda en SecureStore.
+
+### Arrancar el backend
+
+```powershell
+cd backend
+.\run.ps1
+```
+
+El servidor queda en `http://IP_DEL_BOX:8000`. Más detalles en `backend/README.md`.
+
+### Compilar la app de Android TV
+
+```powershell
+cd tv
+npm install
+npx expo prebuild --platform android
+```
+
+Para generar el APK:
+
+```powershell
+cd tv
+npm install -g eas-cli
+eas build -p android --profile preview
+```
+
+O con el workflow de GitHub Actions: cada cambio en `tv/**` publica el APK en el release `apk-tv-latest`.
+
+### Flujo de uso
+
+1. La TV abre `VCFB-TV` y muestra el código de sala de 4 dígitos.
+2. En el móvil: WODs → ⚙ → IP del servidor + código de sala.
+3. Pulsar **«📺 Enviar WOD de hoy a TV»**.
+4. El backend guarda el WOD y lo emite por WebSocket a todas las TVs de esa sala.
+
