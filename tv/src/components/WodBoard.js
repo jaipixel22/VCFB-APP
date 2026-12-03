@@ -16,19 +16,25 @@ function clamp(value, min, max) {
   return Math.min(max, Math.max(min, value));
 }
 
-function BlockCard({ block, bodyFontSize, titleFontSize, minHeight }) {
+function BlockCard({ block, bodyFontSize, titleFontSize, minHeight, padding, radius }) {
   return (
-    <View style={[styles.block, { minHeight }]}>
+    <View style={[styles.block, { minHeight, padding, borderRadius: radius }]}>
       <Text
-        style={[styles.blockTitle, { fontSize: titleFontSize }]}
+        style={[
+          styles.blockTitle,
+          { fontSize: titleFontSize, marginBottom: Math.round(titleFontSize * 0.35) },
+        ]}
         allowFontScaling={false}
+        numberOfLines={2}
+        adjustsFontSizeToFit
+        minimumFontScale={0.7}
       >
         {block.title}
       </Text>
       <Text
         style={[
           styles.blockContent,
-          { fontSize: bodyFontSize, lineHeight: Math.round(bodyFontSize * 1.24) },
+          { fontSize: bodyFontSize, lineHeight: Math.round(bodyFontSize * 1.3) },
         ]}
         allowFontScaling={false}
       >
@@ -56,7 +62,12 @@ export function WodBoard({ wod, address, port, token, serverRunning, onOpenSetti
     return list;
   }, [wod]);
 
-  const headerHeight = Math.max(104, Math.round(height * 0.13));
+  const shortSide = Math.min(width, height);
+  const headerHeight = clamp(Math.round(height * 0.125), 64, 170);
+  const boardPadding = clamp(Math.round(shortSide * 0.026), 12, 40);
+  const boardGap = clamp(Math.round(shortSide * 0.017), 8, 24);
+  const cardPadding = clamp(Math.round(shortSide * 0.021), 10, 28);
+  const cardRadius = clamp(Math.round(shortSide * 0.019), 10, 28);
   const layout = useMemo(
     () =>
       computeBoardLayout({
@@ -64,45 +75,68 @@ export function WodBoard({ wod, address, port, token, serverRunning, onOpenSetti
         width,
         height,
         headerHeight,
-        padding: 28,
-        gap: 18,
-        cardPadding: 22,
+        padding: boardPadding,
+        gap: boardGap,
+        cardPadding,
       }),
-    [blocks, width, height, headerHeight],
+    [blocks, width, height, headerHeight, boardPadding, boardGap, cardPadding],
   );
   const columnGroups = useMemo(
     () => groupBlocks(blocks, layout.columns),
     [blocks, layout.columns],
   );
 
-  const brandSize = clamp(Math.round(height * 0.026), 18, 34);
-  const subtitleSize = clamp(Math.round(height * 0.014), 11, 18);
-  const titleSize = clamp(Math.round(height * 0.032), 22, 42);
-  const dateSize = clamp(Math.round(height * 0.018), 13, 24);
-  const addressLabelSize = clamp(Math.round(height * 0.012), 10, 16);
-  const addressSize = clamp(Math.round(height * 0.017), 13, 22);
+  const brandSize = clamp(Math.round(Math.min(width / 52, height * 0.028)), 13, 30);
+  const subtitleSize = clamp(Math.round(brandSize * 0.52), 8, 15);
+  const titleSize = clamp(Math.round(height * 0.03), 17, 36);
+  const dateSize = clamp(Math.round(height * 0.016), 10, 21);
+  const addressLabelSize = clamp(Math.round(height * 0.011), 8, 15);
+  const addressSize = clamp(Math.round(height * 0.016), 10, 21);
+  const markSize = clamp(Math.round(shortSide * 0.058), 24, 52);
+  const markFontSize = clamp(Math.round(markSize * 0.55), 12, 28);
+  const headerGap = clamp(Math.round(shortSide * 0.02), 10, 26);
+  const gearSize = clamp(Math.round(shortSide * 0.062), 34, 58);
   const online = Boolean(serverRunning);
   const tvAddress = formatTvAddress(address, port) || "…";
 
   return (
     <View style={styles.root}>
-      <View style={[styles.header, { height: headerHeight, paddingHorizontal: 28 }]}>
+      <View
+        style={[
+          styles.header,
+          { height: headerHeight, paddingHorizontal: boardPadding, gap: headerGap },
+        ]}
+      >
         <View style={styles.brandWrap}>
-          <View style={styles.brandMark}>
-            <Text style={[styles.brandMarkText, { fontSize: brandSize }]}>V</Text>
+          <View
+            style={[
+              styles.brandMark,
+              { width: markSize, height: markSize, borderRadius: Math.round(markSize * 0.26) },
+            ]}
+          >
+            <Text
+              style={[styles.brandMarkText, { fontSize: markFontSize }]}
+              allowFontScaling={false}
+            >
+              V
+            </Text>
           </View>
-          <View style={{ flexShrink: 1 }}>
+          <View style={styles.brandTextWrap}>
             <Text
               style={[styles.brand, { fontSize: brandSize }]}
               allowFontScaling={false}
               numberOfLines={1}
+              adjustsFontSizeToFit
+              minimumFontScale={0.55}
             >
               VICTORY CROSSFIT BOX
             </Text>
             <Text
-              style={[styles.subtitle, { fontSize: subtitleSize }]}
+              style={[styles.subtitle, { fontSize: subtitleSize, marginTop: Math.round(subtitleSize * 0.25) }]}
               allowFontScaling={false}
               numberOfLines={1}
+              adjustsFontSizeToFit
+              minimumFontScale={0.65}
             >
               PIZARRA DIGITAL · WOD DEL DÍA
             </Text>
@@ -114,13 +148,17 @@ export function WodBoard({ wod, address, port, token, serverRunning, onOpenSetti
             style={[styles.wodTitle, { fontSize: titleSize }]}
             allowFontScaling={false}
             numberOfLines={2}
+            adjustsFontSizeToFit
+            minimumFontScale={0.6}
           >
             {wod?.title || "Esperando WOD"}
           </Text>
           <Text
-            style={[styles.wodDate, { fontSize: dateSize }]}
+            style={[styles.wodDate, { fontSize: dateSize, marginTop: Math.round(dateSize * 0.2) }]}
             allowFontScaling={false}
             numberOfLines={1}
+            adjustsFontSizeToFit
+            minimumFontScale={0.7}
           >
             {formatLongDate(wod?.date) || "Envía el WOD desde la app del móvil"}
           </Text>
@@ -138,6 +176,8 @@ export function WodBoard({ wod, address, port, token, serverRunning, onOpenSetti
               style={[styles.addressValue, { fontSize: addressSize }]}
               allowFontScaling={false}
               numberOfLines={1}
+              adjustsFontSizeToFit
+              minimumFontScale={0.7}
             >
               {tvAddress}
             </Text>
@@ -147,9 +187,14 @@ export function WodBoard({ wod, address, port, token, serverRunning, onOpenSetti
       </View>
 
       {blocks.length > 0 ? (
-        <View style={[styles.board, { paddingHorizontal: 28, paddingBottom: 28, gap: 18 }]}>
+        <View
+          style={[
+            styles.board,
+            { paddingHorizontal: boardPadding, paddingBottom: boardPadding, gap: boardGap },
+          ]}
+        >
           {columnGroups.map((group, columnIndex) => (
-            <View key={`column-${columnIndex}`} style={styles.column}>
+            <View key={`column-${columnIndex}`} style={[styles.column, { gap: boardGap }]}>
               {group.map((block, blockIndex) => (
                 <BlockCard
                   key={`${columnIndex}-${blockIndex}-${block.title}`}
@@ -157,16 +202,21 @@ export function WodBoard({ wod, address, port, token, serverRunning, onOpenSetti
                   bodyFontSize={layout.bodyFontSize}
                   titleFontSize={layout.titleFontSize}
                   minHeight={layout.slotHeight}
+                  padding={layout.cardPadding}
+                  radius={cardRadius}
                 />
               ))}
             </View>
           ))}
         </View>
       ) : (
-        <View style={styles.empty}>
+        <View style={[styles.empty, { padding: boardPadding * 2, gap: boardGap }]}>
           <Text
             style={[styles.emptyTitle, { fontSize: titleSize }]}
             allowFontScaling={false}
+            numberOfLines={2}
+            adjustsFontSizeToFit
+            minimumFontScale={0.6}
           >
             ESPERANDO EL WOD DEL DÍA
           </Text>
@@ -183,6 +233,9 @@ export function WodBoard({ wod, address, port, token, serverRunning, onOpenSetti
             <Text
               style={[styles.emptyAddressValue, { fontSize: clamp(Math.round(height * 0.028), 18, 38) }]}
               allowFontScaling={false}
+              numberOfLines={1}
+              adjustsFontSizeToFit
+              minimumFontScale={0.7}
             >
               {formatTvUrl(address, port) || "Conectando…"}
             </Text>
@@ -192,8 +245,15 @@ export function WodBoard({ wod, address, port, token, serverRunning, onOpenSetti
               CLAVE DE ACCESO (X-VCFB-Token)
             </Text>
             <Text
-              style={[styles.emptyAddressValue, styles.tokenValue]}
+              style={[
+                styles.emptyAddressValue,
+                styles.tokenValue,
+                { fontSize: clamp(Math.round(height * 0.024), 14, 32) },
+              ]}
               allowFontScaling={false}
+              numberOfLines={1}
+              adjustsFontSizeToFit
+              minimumFontScale={0.7}
             >
               {token || "Obteniendo clave…"}
             </Text>
@@ -207,9 +267,13 @@ export function WodBoard({ wod, address, port, token, serverRunning, onOpenSetti
         onPress={onOpenSettings}
         onFocus={() => setGearFocused(true)}
         onBlur={() => setGearFocused(false)}
-        style={[styles.gearButton, gearFocused && styles.gearButtonFocused]}
+        style={[
+          styles.gearButton,
+          { width: gearSize, height: gearSize, borderRadius: Math.round(gearSize * 0.27) },
+          gearFocused && styles.gearButtonFocused,
+        ]}
       >
-        <Text style={styles.gearText}>⚙</Text>
+        <Text style={[styles.gearText, { fontSize: Math.round(gearSize * 0.42) }]}>⚙</Text>
       </Pressable>
     </View>
   );
@@ -229,10 +293,16 @@ const styles = StyleSheet.create({
     backgroundColor: colors.surfaceAlt,
   },
   brandWrap: {
-    flex: 1.1,
+    flex: 1.15,
+    minWidth: 0,
     flexDirection: "row",
     alignItems: "center",
     gap: 14,
+  },
+  brandTextWrap: {
+    flex: 1,
+    minWidth: 0,
+    flexShrink: 1,
   },
   brandMark: {
     width: 46,
@@ -258,9 +328,11 @@ const styles = StyleSheet.create({
     marginTop: 4,
   },
   headerCenter: {
-    flex: 1.4,
+    flex: 1.25,
+    minWidth: 0,
     alignItems: "center",
     justifyContent: "center",
+    paddingHorizontal: 8,
   },
   wodTitle: {
     color: colors.text,
@@ -274,7 +346,9 @@ const styles = StyleSheet.create({
     textAlign: "center",
   },
   headerRight: {
-    flex: 0.9,
+    flex: 0.75,
+    minWidth: 0,
+    flexShrink: 0,
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "flex-end",
@@ -324,7 +398,6 @@ const styles = StyleSheet.create({
   block: {
     flex: 1,
     backgroundColor: colors.surface,
-    borderRadius: 16,
     borderWidth: 1,
     borderColor: colors.border,
     borderLeftWidth: 7,

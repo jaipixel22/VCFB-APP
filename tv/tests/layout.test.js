@@ -47,6 +47,21 @@ test("reduce la fuente cuando el WOD es más largo", () => {
   assert.ok(long.bodyFontSize >= 12);
 });
 
+test("adapta el tamaño de fuente y el espaciado al tamaño de la TV", () => {
+  const blocks = [{ title: "Metcon", content: "21-15-9 thrusters" }];
+  const small = computeBoardLayout({ blocks, width: 960, height: 540, headerHeight: 68 });
+  const fullHd = computeBoardLayout({ blocks, width: 1920, height: 1080, headerHeight: 135 });
+  const ultraHd = computeBoardLayout({ blocks, width: 3840, height: 2160, headerHeight: 270 });
+
+  assert.ok(fullHd.bodyFontSize > small.bodyFontSize);
+  assert.ok(ultraHd.bodyFontSize >= fullHd.bodyFontSize);
+  assert.ok(fullHd.bodyFontSize < 56);
+  assert.ok(fullHd.padding > small.padding);
+  assert.ok(fullHd.gap > small.gap);
+  assert.ok(fullHd.cardPadding > small.cardPadding);
+  assert.equal(small.columns, 1);
+});
+
 test("estima más líneas y altura para textos largos", () => {
   const shortLines = lineCount("21-15-9 thrusters", 800, 32);
   const longLines = lineCount("burpees y kettlebell swings ".repeat(30), 800, 32);
