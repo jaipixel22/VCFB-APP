@@ -40,6 +40,18 @@ const V = require("./src/validation.js");
 const Seed = require("./src/seed.js");
 
 const MAX_IMPORT_BYTES = 5 * 1024 * 1024;
+
+function utf8ByteLength(value) {
+  let bytes = 0;
+  for (const char of String(value)) {
+    const code = char.codePointAt(0);
+    if (code < 0x80) bytes += 1;
+    else if (code < 0x800) bytes += 2;
+    else if (code < 0x10000) bytes += 3;
+    else bytes += 4;
+  }
+  return bytes;
+}
 const CLOSED_DIALOGS = {
   athlete: { visible: false, initial: null },
   payment: { visible: false, initial: null, athleteId: "" },
@@ -123,8 +135,8 @@ function LockScreen({ styles, pinEnabled, pinLength, onUnlock, onForgot }) {
 
   async function submit(candidate = pin) {
     if (busy || cooldown > 0) return;
-    if (!/^\d{4,12}$/.test(candidate)) {
-      setError("El PIN debe tener entre 4 y 12 dígitos.");
+    if (!/^\d{6,12}$/.test(candidate)) {
+      setError("El PIN debe tener entre 6 y 12 dígitos.");
       return;
     }
     setBusy(true);
@@ -170,7 +182,7 @@ function LockScreen({ styles, pinEnabled, pinLength, onUnlock, onForgot }) {
         ) : null}
         {pinEnabled ? (
           <>
-            <PinDots length={knownLength || Math.max(pin.length, 4)} filled={pin.length} />
+            <PinDots length={knownLength || Math.max(pin.length, 6)} filled={pin.length} />
             <PinPad
               value={pin}
               onChange={(next) => { setPin(next); if (error) setError(""); }}
@@ -181,7 +193,7 @@ function LockScreen({ styles, pinEnabled, pinLength, onUnlock, onForgot }) {
             <Button
               label={busy ? "Abriendo..." : cooldown > 0 ? `Espera ${cooldown} s` : "Desbloquear"}
               onPress={() => submit()}
-              disabled={busy || cooldown > 0 || pin.length < 4}
+              disabled={busy || cooldown > 0 || pin.length < 6}
             />
             <Button label="¿Olvidaste tu PIN?" variant="ghost" small onPress={onForgot} />
           </>
@@ -412,20 +424,27 @@ export default function App() {
             } catch (error) {
               keep = null;
             }
+            const next = keep || Seed.seedState();
+            const plain = { version: 1, ...next };
+            const run = persistQueueRef.current.then(async () => {
+              await DB.saveRawState(plain);
+              rawRef.current = plain;
+            });
+            persistQueueRef.current = run.catch(() => {});
+            try {
+              await run;
+            } catch (error) {
+              showToast("No se pudo guardar. El PIN y el cifrado siguen activos.");
+              return;
+            }
             await Vault.removePin();
             await Vault.disableEncryption();
-            const next = keep || Seed.seedState();
             stateRef.current = next;
             setState(next);
             setPinEnabled(false);
             setPinLength(null);
             setEncryptionEnabled(false);
             setLocked(false);
-            try {
-              await persist(next);
-            } catch (error) {
-              // Sin acceso a almacenamiento igualmente se puede usar la app en memoria.
-            }
             showToast(keep ? "Acceso restablecido." : "Acceso restablecido con la demo.");
           },
         },
@@ -597,7 +616,7 @@ export default function App() {
   async function writeAndShareBackup(payload, filename) {
     const file = new File(Paths.cache, filename);
     file.create({ overwrite: true });
-    file.write(JSON.stringify(payload, null, 2));
+    await file.write(JSON.stringify(payload, null, 2));
     if (await Sharing.isAvailableAsync()) {
       systemPickerActiveRef.current = true;
       try {
@@ -611,6 +630,11 @@ export default function App() {
   }
 
   async function exportBackup() {
+    if (encryptionEnabled) {
+      showToast("El cifrado está activo: el respaldo se exportará cifrado.");
+      openEncryptedExport();
+      return;
+    }
     try {
       const payload = {
         app: "victory-box-expo",
@@ -692,8 +716,13 @@ export default function App() {
         showToast("El archivo es demasiado grande.");
         return;
       }
-      const text = await new File(asset.uri).text();
-      if (text.length > MAX_IMPORT_BYTES) {
+      const file = new File(asset.uri);
+      if (typeof file.size === "number" && file.size > MAX_IMPORT_BYTES) {
+        showToast("El archivo es demasiado grande.");
+        return;
+      }
+      const text = await file.text();
+      if (text.length > MAX_IMPORT_BYTES || utf8ByteLength(text) > MAX_IMPORT_BYTES) {
         showToast("El archivo es demasiado grande.");
         return;
       }
@@ -796,7 +825,7 @@ export default function App() {
   async function submitPin(pin, confirm) {
     const mode = dialogs.pin.mode;
     if (mode === "create") {
-      if (!/^\d{4,12}$/.test(pin)) return { error: "El PIN debe tener entre 4 y 12 dígitos." };
+      if (!/^\d{6,12}$/.test(pin)) return { error: "El PIN debe tener entre 6 y 12 dígitos." };
       if (pin !== confirm) return { error: "Los PIN no coinciden." };
       try {
         await Vault.setupPin(pin);

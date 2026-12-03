@@ -6,13 +6,9 @@
     "orientation": "portrait",
     "userInterfaceStyle": "automatic",
     "icon": "./assets/icon.png",
-    "splash": {
-      "image": "./assets/splash.png",
-      "resizeMode": "contain",
-      "backgroundColor": "#0B0B0D"
-    },
     "android": {
       "package": "com.victorybox.local",
+      "versionCode": 1,
       "softwareKeyboardLayoutMode": "resize",
       "adaptiveIcon": {
         "foregroundImage": "./assets/adaptive-icon.png",
@@ -21,9 +17,23 @@
     },
     "ios": {
       "supportsTablet": false,
-      "bundleIdentifier": "com.victorybox.local"
+      "bundleIdentifier": "com.victorybox.local",
+      "infoPlist": {
+        "NSLocalNetworkUsageDescription": "Conectar con la TV del box en la red local.",
+        "NSAppTransportSecurity": {
+          "NSAllowsLocalNetworking": true
+        }
+      }
     },
     "plugins": [
+      [
+        "expo-splash-screen",
+        {
+          "image": "./assets/splash.png",
+          "resizeMode": "contain",
+          "backgroundColor": "#0B0B0D"
+        }
+      ],
       "expo-secure-store",
       "expo-sharing",
       "expo-sqlite",

@@ -611,11 +611,11 @@ export function PinDialog({ visible, mode, pinLength, onSubmit, onClose }) {
         {creating
           ? confirming
             ? "Repite el PIN para confirmarlo."
-            : "Elige un PIN de 4 a 12 dígitos. Se guarda con PBKDF2-SHA256 y sal."
+            : "Elige un PIN de 6 a 12 dígitos. Se guarda con PBKDF2-SHA256 y sal."
           : "Escribe tu PIN actual para desactivar el bloqueo."}
       </Text>
       <PinDots
-        length={confirming ? pin.length : Math.max(pin.length, 4)}
+        length={confirming ? pin.length : Math.max(pin.length, 6)}
         filled={confirming ? confirm.length : pin.length}
       />
       <PinPad
@@ -639,7 +639,7 @@ export function PinDialog({ visible, mode, pinLength, onSubmit, onClose }) {
             setError("");
             setStep("confirm");
           }}
-          disabled={pin.length < 4 || busy}
+          disabled={pin.length < 6 || busy}
         />
       ) : null}
       {!creating && !pinLength ? (
@@ -647,7 +647,7 @@ export function PinDialog({ visible, mode, pinLength, onSubmit, onClose }) {
           label={busy ? "Verificando..." : "Desactivar PIN"}
           variant="danger"
           onPress={() => submitValues(pin, "")}
-          disabled={pin.length < 4 || busy}
+          disabled={pin.length < 6 || busy}
         />
       ) : null}
       <View style={styles.row}>

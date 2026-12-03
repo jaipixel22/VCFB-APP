@@ -83,13 +83,18 @@ const C = require("./core.js");
     const planIds = new Set();
     const paymentIds = new Set();
     const wodIds = new Set();
+    const athleteIdMap = new Map();
+    const planIdMap = new Map();
 
     const athletes = source.athletes.slice(0, LIMITS.athletes).map((item) => {
       if (!item || typeof item !== "object") return null;
       const fields = sanitizeAthleteFields(item);
       if (!fields.nombre) return null;
+      const originalId = cleanText(item.id, 80);
+      const id = cleanId("ath", item.id, athleteIds);
+      if (originalId && !athleteIdMap.has(originalId)) athleteIdMap.set(originalId, id);
       return {
-        id: cleanId("ath", item.id, athleteIds),
+        id,
         ...fields,
       };
     }).filter(Boolean);
@@ -98,16 +103,21 @@ const C = require("./core.js");
       if (!item || typeof item !== "object") return null;
       const fields = sanitizePlanFields(item);
       if (!fields.nombre) return null;
+      const originalId = cleanText(item.id, 80);
+      const id = cleanId("plan", item.id, planIds);
+      if (originalId && !planIdMap.has(originalId)) planIdMap.set(originalId, id);
       return {
-        id: cleanId("plan", item.id, planIds),
+        id,
         ...fields,
       };
     }).filter(Boolean);
 
     const payments = source.payments.slice(0, LIMITS.payments).map((item) => {
       if (!item || typeof item !== "object") return null;
-      const athleteId = cleanText(item.athleteId, 80);
+      const athleteId = athleteIdMap.get(cleanText(item.athleteId, 80));
       if (!athleteId) return null;
+      const planId = planIdMap.get(cleanText(item.planId, 80));
+      if (!planId) return null;
       const fechaPago = cleanDate(item.fechaPago);
       const fechaInicio = cleanDate(item.fechaInicio, fechaPago);
       let fechaFin = cleanDate(item.fechaFin, fechaInicio);
@@ -115,7 +125,7 @@ const C = require("./core.js");
       return {
         id: cleanId("pay", item.id, paymentIds),
         athleteId,
-        planId: cleanText(item.planId, 80),
+        planId,
         monto: Math.round(cleanNumber(item.monto, 0, 1000000, 0) * 100) / 100,
         metodoPago: cleanText(item.metodoPago, 60) || "Otro",
         referencia: cleanText(item.referencia, 100),

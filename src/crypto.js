@@ -10,7 +10,8 @@ const DB_PIN_KEY = "pin_record";
 const DB_PIN_THROTTLE_KEY = "pin_throttle";
 const LEGACY_PIN_SALT = "vcf_pin_salt";
 const LEGACY_PIN_HASH = "vcf_pin_hash";
-const BACKUP_KDF_ITERATIONS = 20000;
+const BACKUP_KDF_ITERATIONS = 100000;
+const MAX_BACKUP_KDF_ITERATIONS = 600000;
 const BASE64_CHARS = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
 
 function utf8ToBytes(input) {
@@ -201,7 +202,7 @@ export async function decryptBackupWithPassword(envelope, password) {
   const secret = String(password || "");
   if (!secret) throw new Error("Ingresa la contraseña del respaldo.");
   const salt = base64ToBytes(envelope.salt);
-  const iterations = Math.min(200000, Math.max(1000, Number(envelope.iterations) || BACKUP_KDF_ITERATIONS));
+  const iterations = Math.min(MAX_BACKUP_KDF_ITERATIONS, Math.max(1000, Number(envelope.iterations) || BACKUP_KDF_ITERATIONS));
   const keyBytes = Pin.pbkdf2Sha256(secret, salt, iterations, 32);
   const key = await Crypto.AESEncryptionKey.import(bytesToBase64(keyBytes), "base64");
   const sealed = Crypto.AESSealedData.fromCombined(envelope.data, { ivLength: 12, tagLength: 16 });
@@ -236,25 +237,12 @@ async function readDatabaseRecord() {
 
 async function persistRecord(record) {
   const raw = JSON.stringify(record);
-  let secureSaved = false;
-  let dbSaved = false;
   try {
     await SecureStore.setItemAsync(PIN_RECORD, raw);
-    secureSaved = true;
   } catch (error) {
-    // El almacén seguro puede fallar en algunos dispositivos; SQLite es el respaldo.
+    throw new Error("No se pudo guardar el PIN en este teléfono.");
   }
-  try {
-    await DB.setSetting(DB_PIN_KEY, raw);
-    dbSaved = true;
-  } catch (error) {
-    // Si SQLite falla pero SecureStore guardó, el PIN sigue disponible.
-  }
-  if (!secureSaved && dbSaved) {
-    // Evita que quede un PIN viejo en SecureStore por encima del nuevo registro en SQLite.
-    await SecureStore.deleteItemAsync(PIN_RECORD).catch(() => {});
-  }
-  if (!secureSaved && !dbSaved) throw new Error("No se pudo guardar el PIN en este teléfono.");
+  await DB.deleteSetting(DB_PIN_KEY).catch(() => {});
   return record;
 }
 
@@ -276,13 +264,17 @@ async function migrateLegacyRecord() {
 
 async function getPinRecord() {
   const secure = await readSecureRecord();
-  if (secure) return secure;
+  if (secure) {
+    await DB.deleteSetting(DB_PIN_KEY).catch(() => {});
+    return secure;
+  }
   const stored = await readDatabaseRecord();
   if (stored) {
     try {
       await SecureStore.setItemAsync(PIN_RECORD, JSON.stringify(stored));
+      await DB.deleteSetting(DB_PIN_KEY);
     } catch (error) {
-      // Se puede seguir usando el registro de SQLite.
+      // Si el almacén seguro falla, se sigue usando el registro heredado.
     }
     return stored;
   }
@@ -326,7 +318,7 @@ export async function getPinLockoutSeconds() {
 
 export async function setupPin(pin) {
   const value = String(pin || "");
-  if (!Pin.isValidPin(value)) throw new Error("El PIN debe tener entre 4 y 12 dígitos.");
+  if (!Pin.isValidPin(value)) throw new Error("El PIN debe tener entre 6 y 12 dígitos.");
   const salt = bytesToHex(await Crypto.getRandomBytesAsync(16));
   const iterations = Pin.DEFAULT_ITERATIONS;
   const hash = Pin.derivePinHash(salt, value, iterations);
@@ -361,6 +353,18 @@ export async function verifyPinDetailed(pin) {
     if (record.v >= 3 && record.iterations) {
       const candidate = Pin.derivePinHash(record.salt, value, record.iterations);
       ok = Pin.constantTimeEqual(candidate, record.hash);
+      if (ok && record.iterations < Pin.DEFAULT_ITERATIONS) {
+        const salt = bytesToHex(await Crypto.getRandomBytesAsync(16));
+        const iterations = Pin.DEFAULT_ITERATIONS;
+        await persistRecord({
+          v: 3,
+          salt,
+          hash: Pin.derivePinHash(salt, value, iterations),
+          iterations,
+          length: value.length,
+          updatedAt: new Date().toISOString(),
+        }).catch(() => {});
+      }
     } else {
       const candidate = await Crypto.digestStringAsync(
         Crypto.CryptoDigestAlgorithm.SHA256,

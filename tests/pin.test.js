@@ -3,8 +3,10 @@ const assert = require("node:assert/strict");
 const crypto = require("node:crypto");
 const Pin = require("../src/pin.js");
 
-test("valida un PIN de 4 a 12 dígitos", () => {
-  assert.equal(Pin.isValidPin("1234"), true);
+test("valida un PIN de 6 a 12 dígitos", () => {
+  assert.equal(Pin.isValidPin("1234"), false);
+  assert.equal(Pin.isValidPin("12345"), false);
+  assert.equal(Pin.isValidPin("123456"), true);
   assert.equal(Pin.isValidPin("123456789012"), true);
   assert.equal(Pin.isValidPin("123"), false);
   assert.equal(Pin.isValidPin("1234567890123"), false);
@@ -29,8 +31,10 @@ test("acepta registros v2/v3 válidos y rechaza corruptos", () => {
   const salt = "a".repeat(32);
   const hash = "b".repeat(64);
   assert.equal(Pin.isValidRecord({ salt, hash, length: 4 }), true);
-  assert.equal(Pin.isValidRecord({ v: 3, salt, hash, iterations: 10000, length: 4 }), true);
-  assert.equal(Pin.isValidRecord({ v: 3, salt, hash, iterations: 100, length: 4 }), false);
+  assert.equal(Pin.isValidRecord({ v: 3, salt, hash, iterations: 100000, length: 6 }), true);
+  assert.equal(Pin.isValidRecord({ v: 3, salt, hash, iterations: 600000, length: 6 }), true);
+  assert.equal(Pin.isValidRecord({ v: 3, salt, hash, iterations: 600001, length: 6 }), false);
+  assert.equal(Pin.isValidRecord({ v: 3, salt, hash, iterations: 100, length: 6 }), false);
   assert.equal(Pin.isValidRecord({ salt, hash, length: null }), true);
   assert.equal(Pin.isValidRecord({ salt, hash, length: 3 }), false);
   assert.equal(Pin.isValidRecord({ salt: "corto", hash, length: 4 }), false);
@@ -38,9 +42,9 @@ test("acepta registros v2/v3 válidos y rechaza corruptos", () => {
 });
 
 test("normaliza registros válidos y calcula bloqueo progresivo tras intentos fallidos", () => {
-  const record = Pin.normalizeRecord({ v: 3, salt: "a".repeat(32), hash: "b".repeat(64), iterations: 10000, length: 6 });
+  const record = Pin.normalizeRecord({ v: 3, salt: "a".repeat(32), hash: "b".repeat(64), iterations: 100000, length: 6 });
   assert.equal(record.v, 3);
-  assert.equal(record.iterations, 10000);
+  assert.equal(record.iterations, 100000);
   assert.equal(record.length, 6);
 
   let throttle = { failures: 0, lockedUntil: 0 };
@@ -52,4 +56,10 @@ test("normaliza registros válidos y calcula bloqueo progresivo tras intentos fa
   assert.equal(Pin.remainingLockSeconds(throttle, 1000), 30);
   throttle = Pin.nextThrottleState(throttle, true, 2000);
   assert.deepEqual(throttle, { failures: 0, lockedUntil: 0 });
+});
+
+test("usa iteraciones PBKDF2 seguras y un máximo anti-DoS", () => {
+  assert.ok(Pin.DEFAULT_ITERATIONS >= 100000);
+  assert.equal(Pin.MAX_ITERATIONS, 600000);
+  assert.equal(Pin.MIN_LENGTH, 6);
 });

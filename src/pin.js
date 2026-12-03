@@ -2,9 +2,11 @@
   if (typeof module === "object" && module.exports) module.exports = factory();
   else root.VCFPin = factory();
 })(typeof globalThis !== "undefined" ? globalThis : this, function () {
-  const MIN_LENGTH = 4;
+  const MIN_LENGTH = 6;
+  const LEGACY_MIN_LENGTH = 4;
   const MAX_LENGTH = 12;
-  const DEFAULT_ITERATIONS = 10000;
+  const DEFAULT_ITERATIONS = 100000;
+  const MAX_ITERATIONS = 600000;
   const MAX_FAILED_ATTEMPTS = 5;
   const LOCKOUT_BASE_MS = 30000;
 
@@ -181,7 +183,12 @@
   }
 
   function isValidPin(pin) {
-    return typeof pin === "string" && /^\d{4,12}$/.test(pin);
+    return (
+      typeof pin === "string" &&
+      pin.length >= MIN_LENGTH &&
+      pin.length <= MAX_LENGTH &&
+      /^\d+$/.test(pin)
+    );
   }
 
   function pinPayload(salt, pin) {
@@ -207,11 +214,11 @@
     if (!record || typeof record !== "object") return false;
     if (typeof record.salt !== "string" || record.salt.length < 16) return false;
     if (typeof record.hash !== "string" || record.hash.length < 32) return false;
-    if (record.iterations != null && (!Number.isInteger(record.iterations) || record.iterations < 1000)) {
+    if (record.iterations != null && (!Number.isInteger(record.iterations) || record.iterations < 1000 || record.iterations > MAX_ITERATIONS)) {
       return false;
     }
     if (record.length == null) return true;
-    return Number.isInteger(record.length) && record.length >= MIN_LENGTH && record.length <= MAX_LENGTH;
+    return Number.isInteger(record.length) && record.length >= LEGACY_MIN_LENGTH && record.length <= MAX_LENGTH;
   }
 
   function normalizeRecord(record) {
@@ -249,6 +256,7 @@
     DEFAULT_ITERATIONS,
     LOCKOUT_BASE_MS,
     MAX_FAILED_ATTEMPTS,
+    MAX_ITERATIONS,
     MAX_LENGTH,
     MIN_LENGTH,
     constantTimeEqual,
