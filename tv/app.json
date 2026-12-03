@@ -24,7 +24,8 @@
       }
     },
     "plugins": [
-      "./plugins/withAndroidTv"
+      "./plugins/withAndroidTv",
+      "./plugins/withGradlePluginRepositories"
     ],
     "experiments": {
       "typedRoutes": false

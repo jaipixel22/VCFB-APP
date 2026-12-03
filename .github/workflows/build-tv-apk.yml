@@ -43,13 +43,37 @@ jobs:
           distribution: "temurin"
           java-version: "17"
 
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v4
+
       - name: Prebuild Android project
         working-directory: tv
         run: npx expo prebuild --platform android --clean
 
       - name: Build release APK
         working-directory: tv/android
-        run: ./gradlew --no-daemon assembleRelease
+        run: |
+          log="${RUNNER_TEMP:-/tmp}/gradle-tv-apk.log"
+          for attempt in 1 2 3; do
+            echo "Compilando APK (intento $attempt de 3)..."
+            set +e
+            ./gradlew --no-daemon --stacktrace assembleRelease 2>&1 | tee "$log"
+            status=${PIPESTATUS[0]}
+            set -e
+            if [ "$status" -eq 0 ]; then
+              exit 0
+            fi
+            if ! grep -q "org.gradle.toolchains.foojay-resolver-convention" "$log"; then
+              echo "El fallo no es de resolución del plugin de toolchains; no se reintenta."
+              exit "$status"
+            fi
+            if [ "$attempt" -lt 3 ]; then
+              echo "No se pudo resolver el plugin desde el portal; reintentando en 20 segundos..."
+              sleep 20
+            fi
+          done
+          echo "La compilación falló tras 3 intentos."
+          exit 1
 
       - name: Upload artifact
         uses: actions/upload-artifact@v4
