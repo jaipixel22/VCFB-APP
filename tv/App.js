@@ -15,6 +15,7 @@ import { WodBoard } from "./src/components/WodBoard.js";
 import { SettingsOverlay } from "./src/components/SettingsOverlay.js";
 import {
   DEFAULT_PORT,
+  clearLatestWod,
   getLatestWodJson,
   getReceiverState,
   startReceiver,
@@ -144,6 +145,12 @@ export default function App() {
     [refreshReceiver],
   );
 
+  const clearWod = useCallback(async () => {
+    await clearLatestWod();
+    lastRawRef.current = null;
+    if (mountedRef.current) setWod(null);
+  }, []);
+
   if (booting) {
     return (
       <View style={styles.center}>
@@ -164,6 +171,7 @@ export default function App() {
         token={receiver.token}
         serverRunning={receiver.running}
         onOpenSettings={() => setSettingsOpen(true)}
+        onClearWod={clearWod}
       />
       <SettingsOverlay
         visible={settingsOpen}

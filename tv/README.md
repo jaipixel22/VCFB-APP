@@ -52,8 +52,8 @@ npm run android
 3. En el móvil: **WODs → ⚙**, escribe esa dirección (o solo la IP; el puerto se
    completa solo) y la clave de acceso.
 4. Pulsa **«📺 Enviar WOD de hoy a TV»**. La pizarra se actualiza al instante.
-5. Para ver la dirección o reiniciar el receptor, navega con el control remoto hasta el
-   engranaje ⚙ de la esquina inferior derecha.
+5. Con el control remoto, usa los botones de la esquina superior derecha: **− / +** para
+   el zoom del WOD, **✕** para borrarlo y **⚙** para ver la dirección o reiniciar el receptor.
 
 Consejo: reserva una IP fija para la TV en el router para que la dirección no cambie.
 

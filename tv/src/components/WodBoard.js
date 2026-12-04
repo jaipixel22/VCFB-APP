@@ -26,7 +26,6 @@ function BlockCard({
   radius,
   fill,
   focused,
-  hasTVPreferredFocus,
   onFocus,
   onPress,
   onLayout,
@@ -34,7 +33,6 @@ function BlockCard({
   return (
     <Pressable
       focusable
-      hasTVPreferredFocus={hasTVPreferredFocus}
       onFocus={onFocus}
       onPress={onPress}
       onLayout={onLayout}
@@ -74,10 +72,46 @@ function BlockCard({
   );
 }
 
-export function WodBoard({ wod, address, port, token, serverRunning, onOpenSettings }) {
+function HeaderButton({ label, accessibilityLabel, onPress, size, disabled }) {
+  const [focused, setFocused] = useState(false);
+  return (
+    <Pressable
+      focusable
+      accessibilityRole="button"
+      accessibilityLabel={accessibilityLabel}
+      disabled={disabled}
+      onPress={onPress}
+      onFocus={() => setFocused(true)}
+      onBlur={() => setFocused(false)}
+      style={[
+        styles.headerButton,
+        { width: size, height: size, borderRadius: Math.round(size * 0.28) },
+        focused && styles.headerButtonFocused,
+        disabled && styles.headerButtonDisabled,
+      ]}
+    >
+      <Text
+        style={[styles.headerButtonText, { fontSize: Math.round(size * 0.45) }]}
+        allowFontScaling={false}
+      >
+        {label}
+      </Text>
+    </Pressable>
+  );
+}
+
+export function WodBoard({
+  wod,
+  address,
+  port,
+  token,
+  serverRunning,
+  onOpenSettings,
+  onClearWod,
+}) {
   const { width, height } = useWindowDimensions();
-  const [gearFocused, setGearFocused] = useState(false);
   const [activeKey, setActiveKey] = useState(null);
+  const [zoom, setZoom] = useState(1);
   const scrollRef = useRef(null);
   const offsetsRef = useRef({});
 
@@ -132,6 +166,17 @@ export function WodBoard({ wod, address, port, token, serverRunning, onOpenSetti
     scrollRef.current?.scrollTo({ y: Math.max(0, y - 8), animated: true });
   }
 
+  function changeZoom(delta) {
+    setZoom((current) => clamp(Math.round((current + delta) * 10) / 10, 0.6, 2));
+  }
+
+  function handleClearWod() {
+    setActiveKey(null);
+    offsetsRef.current = {};
+    scrollRef.current?.scrollTo({ y: 0, animated: false });
+    onClearWod?.();
+  }
+
   const brandSize = clamp(Math.round(Math.min(width / 52, height * 0.028)), 13, 30);
   const subtitleSize = clamp(Math.round(brandSize * 0.52), 8, 15);
   const titleSize = clamp(Math.round(height * 0.03), 17, 36);
@@ -141,7 +186,10 @@ export function WodBoard({ wod, address, port, token, serverRunning, onOpenSetti
   const markSize = clamp(Math.round(shortSide * 0.058), 24, 52);
   const markFontSize = clamp(Math.round(markSize * 0.55), 12, 28);
   const headerGap = clamp(Math.round(shortSide * 0.02), 10, 26);
-  const gearSize = clamp(Math.round(shortSide * 0.062), 34, 58);
+  const headerButtonSize = clamp(Math.round(shortSide * 0.05), 30, 48);
+  const bodyFontSize = Math.max(10, Math.round(layout.bodyFontSize * zoom));
+  const titleFontSize = Math.max(12, Math.round(layout.titleFontSize * zoom));
+  const scrollable = layout.needsScroll || zoom > 1;
   const online = Boolean(serverRunning);
   const tvAddress = formatTvAddress(address, port) || "…";
 
@@ -211,22 +259,53 @@ export function WodBoard({ wod, address, port, token, serverRunning, onOpenSetti
         </View>
 
         <View style={styles.headerRight}>
-          <View style={styles.addressPill}>
-            <Text
-              style={[styles.addressLabel, { fontSize: addressLabelSize }]}
-              allowFontScaling={false}
-            >
-              RECEPTOR
-            </Text>
-            <Text
-              style={[styles.addressValue, { fontSize: addressSize }]}
-              allowFontScaling={false}
-              numberOfLines={1}
-              adjustsFontSizeToFit
-              minimumFontScale={0.7}
-            >
-              {tvAddress}
-            </Text>
+          {width >= 1100 ? (
+            <View style={styles.addressPill}>
+              <Text
+                style={[styles.addressLabel, { fontSize: addressLabelSize }]}
+                allowFontScaling={false}
+              >
+                RECEPTOR
+              </Text>
+              <Text
+                style={[styles.addressValue, { fontSize: addressSize }]}
+                allowFontScaling={false}
+                numberOfLines={1}
+                adjustsFontSizeToFit
+                minimumFontScale={0.7}
+              >
+                {tvAddress}
+              </Text>
+            </View>
+          ) : null}
+          <View style={[styles.headerActions, { gap: Math.round(headerGap * 0.5) }]}>
+            <HeaderButton
+              label="−"
+              accessibilityLabel="Reducir el texto del WOD"
+              size={headerButtonSize}
+              onPress={() => changeZoom(-0.1)}
+              disabled={zoom <= 0.6}
+            />
+            <HeaderButton
+              label="+"
+              accessibilityLabel="Aumentar el texto del WOD"
+              size={headerButtonSize}
+              onPress={() => changeZoom(0.1)}
+              disabled={zoom >= 2}
+            />
+            <HeaderButton
+              label="✕"
+              accessibilityLabel="Borrar el WOD de la pizarra"
+              size={headerButtonSize}
+              onPress={handleClearWod}
+              disabled={!wod}
+            />
+            <HeaderButton
+              label="⚙"
+              accessibilityLabel="Configuración del receptor"
+              size={headerButtonSize}
+              onPress={onOpenSettings}
+            />
           </View>
           <View style={[styles.statusDot, online ? styles.dotOnline : styles.dotOffline]} />
         </View>
@@ -247,7 +326,7 @@ export function WodBoard({ wod, address, port, token, serverRunning, onOpenSetti
           <View
             style={[
               styles.boardRow,
-              { gap: boardGap, alignItems: layout.needsScroll ? "flex-start" : "stretch" },
+              { gap: boardGap, alignItems: scrollable ? "flex-start" : "stretch" },
             ]}
           >
             {columnGroups.map((group, columnIndex) => (
@@ -259,14 +338,13 @@ export function WodBoard({ wod, address, port, token, serverRunning, onOpenSetti
                     <BlockCard
                       key={key}
                       block={block}
-                      bodyFontSize={layout.bodyFontSize}
-                      titleFontSize={layout.titleFontSize}
+                      bodyFontSize={bodyFontSize}
+                      titleFontSize={titleFontSize}
                       minHeight={layout.slotHeight}
                       padding={layout.cardPadding}
                       radius={cardRadius}
-                      fill={!layout.needsScroll}
+                      fill={!scrollable}
                       focused={activeKey === key}
-                      hasTVPreferredFocus={index === 0}
                       onFocus={() => focusBlock(key, index)}
                       onPress={() => focusBlock(key, index)}
                       onLayout={(event) => {
@@ -330,21 +408,6 @@ export function WodBoard({ wod, address, port, token, serverRunning, onOpenSetti
           </View>
         )}
       </ScrollView>
-
-      <Pressable
-        accessibilityRole="button"
-        accessibilityLabel="Ajustes del receptor de la TV"
-        onPress={onOpenSettings}
-        onFocus={() => setGearFocused(true)}
-        onBlur={() => setGearFocused(false)}
-        style={[
-          styles.gearButton,
-          { width: gearSize, height: gearSize, borderRadius: Math.round(gearSize * 0.27) },
-          gearFocused && styles.gearButtonFocused,
-        ]}
-      >
-        <Text style={[styles.gearText, { fontSize: Math.round(gearSize * 0.42) }]}>⚙</Text>
-      </Pressable>
     </View>
   );
 }
@@ -360,7 +423,7 @@ const styles = StyleSheet.create({
     gap: 24,
     borderBottomWidth: 1,
     borderBottomColor: colors.border,
-    backgroundColor: colors.surfaceAlt,
+    backgroundColor: "transparent",
   },
   brandWrap: {
     flex: 1.15,
@@ -416,13 +479,35 @@ const styles = StyleSheet.create({
     textAlign: "center",
   },
   headerRight: {
-    flex: 0.75,
+    flex: 1.15,
     minWidth: 0,
     flexShrink: 0,
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "flex-end",
     gap: 12,
+  },
+  headerActions: {
+    flexDirection: "row",
+    alignItems: "center",
+  },
+  headerButton: {
+    alignItems: "center",
+    justifyContent: "center",
+    backgroundColor: colors.surface,
+    borderWidth: 1,
+    borderColor: colors.border,
+  },
+  headerButtonFocused: {
+    borderColor: colors.accent,
+    backgroundColor: colors.surfaceAlt,
+  },
+  headerButtonDisabled: {
+    opacity: 0.4,
+  },
+  headerButtonText: {
+    color: colors.text,
+    fontWeight: "900",
   },
   addressPill: {
     flexShrink: 1,
@@ -547,28 +632,5 @@ const styles = StyleSheet.create({
   tokenValue: {
     fontSize: 24,
     letterSpacing: 4,
-  },
-  gearButton: {
-    position: "absolute",
-    right: 14,
-    bottom: 14,
-    width: 52,
-    height: 52,
-    borderRadius: 14,
-    alignItems: "center",
-    justifyContent: "center",
-    backgroundColor: "rgba(23,23,23,0.6)",
-    borderWidth: 1,
-    borderColor: "rgba(255,255,255,0.08)",
-    opacity: 0.35,
-  },
-  gearButtonFocused: {
-    opacity: 1,
-    borderColor: colors.accent,
-    backgroundColor: colors.surface,
-  },
-  gearText: {
-    color: colors.text,
-    fontSize: 22,
   },
 });
