@@ -52,6 +52,16 @@ Abre `http://localhost:8000/docs` para probar los endpoints desde Swagger.
 | `DELETE` | `/api/tv/wod?room=1234` | Limpia la sala (fin de clase) |
 | `WS` | `/ws/tv?room=1234` | Canal en tiempo real de la sala |
 | `GET` | `/api/health` | Health check |
+| `GET` | `/api/rm/metrics` | Catálogo de pruebas RM/resistencia (`includeArchived`, `category`) |
+| `POST` | `/api/rm/metrics` | Crea una prueba (coach) |
+| `PATCH` | `/api/rm/metrics/{id}` | Edita nombre, categoría, tipo, unidad, orden o estado |
+| `DELETE` | `/api/rm/metrics/{id}` | Archiva la prueba (`purge=true` solo si no tiene marcas) |
+| `POST` | `/api/rm/metrics/reorder` | Reordena el catálogo con `{ "ids": [...] }` |
+| `GET` | `/api/rm/athletes/{athleteId}/marks` | Marcas vigentes de un atleta |
+| `PUT` | `/api/rm/athletes/{athleteId}/marks/{metricId}` | Crea o actualiza una marca (coach) |
+| `DELETE` | `/api/rm/athletes/{athleteId}/marks/{metricId}` | Borra una marca (coach) |
+| `GET` | `/api/rm/consolidated?category=` | Catálogo + marcas de todos los atletas |
+| `GET` | `/api/rm/records?athleteId=` | Lista plana de marcas |
 
 ## Formato del POST
 
@@ -108,6 +118,23 @@ Copia `.env.example` a `backend/.env` si necesitas cambiar la ubicación de la b
 | `VCFB_DATA_DIR` | `./data` | Carpeta de la base |
 | `VCFB_DB_PATH` | `./data/tv.db` | Archivo SQLite |
 | `VCFB_CORS_ORIGINS` | `*` | Orígenes permitidos |
+| `VCFB_RM_TOKEN` | vacío | Si se define, exige `X-VCFB-Token` en las escrituras de RM |
+
+## Récords Máximos (RM)
+
+El módulo `/api/rm` mantiene un catálogo configurable de pruebas separado en
+`levantamiento` y `resistencia`, y una marca vigente por atleta y prueba.
+Los valores se guardan como texto validado según el tipo de la prueba:
+
+- `numero`: cargas o repeticiones (`62.5`, `60,5` se normaliza a `62.5`).
+- `tiempo`: `18'17"`, `20:28`, `1:02:30`.
+- `texto`: anotaciones de pizarra como `59/105` o `50 (Snatch)`.
+
+`athleteId` es el identificador del atleta en la app móvil: el backend no
+duplica el registro de atletas, solo guarda sus marcas. El catálogo base se
+siembra la primera vez con Snatch, Clean & Jerk, Back Squat, Bench Press,
+Military Press, Front Squat, Deadlift, Air Squat, Pushups, Situps,
+Assisted Pullups, 3K, 5K y Burpees.
 
 ## Seguridad en LAN
 

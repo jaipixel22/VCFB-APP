@@ -34,6 +34,21 @@ npm test
 - La entrada usa un teclado numérico tipo pantalla de bloqueo. Si se conoce la longitud del PIN, se desbloquea automáticamente al completar los dígitos.
 - «¿Olvidaste tu PIN?» permite restablecer el acceso. Si los datos estaban cifrados, no se pueden recuperar sin la clave; si no estaban cifrados, se conservan.
 
+## Récords Máximos (RM)
+
+La pestaña **RM** guarda los récords de cada atleta en dos secciones: **RM /
+Levantamientos** y **Resistencia**. Incluye un catálogo editable con las pruebas
+del box (Snatch, Clean & Jerk, Back Squat, 5K, Burpees...): puedes añadir,
+editar, reordenar y archivar pruebas sin perder las marcas ya registradas.
+
+- Selecciona **Box (todos)** para ver el consolidado o un atleta para editar sus
+  marcas.
+- Los valores aceptan el formato real de la pizarra: números (`62.5`), tiempos
+  (`18'17"`, `20:28`) y anotaciones (`59/105`, `50 (Snatch)`).
+- Todo se guarda en el almacén local cifrado y viaja dentro de los respaldos.
+- El backend FastAPI expone el mismo modelo en `/api/rm` para consulta desde
+  otros dispositivos del box.
+
 ## Generar un APK
 
 ### Opción recomendada: EAS Build (en la nube)

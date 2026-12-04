@@ -1,10 +1,18 @@
 const C = require("./core.js");
+const Rm = require("./rm.js");
 
 (function (root, factory) {
   if (typeof module === "object" && module.exports) module.exports = factory();
   else root.VCFValidation = factory();
 })(typeof globalThis !== "undefined" ? globalThis : this, function () {
-  const LIMITS = { athletes: 5000, plans: 100, payments: 20000, wods: 5000 };
+  const LIMITS = {
+    athletes: 5000,
+    plans: 100,
+    payments: 20000,
+    wods: 5000,
+    rmMetrics: 200,
+    rmRecords: 50000,
+  };
 
   function cleanText(value, max) {
     if (typeof value !== "string") return "";
@@ -61,6 +69,30 @@ const C = require("./core.js");
       fecha: cleanDate(item?.fecha),
       descripcion: cleanText(item?.descripcion, 1000),
       pinned: Boolean(item?.pinned),
+    };
+  }
+
+  function sanitizeMetricFields(item) {
+    const categoria = item?.categoria === "resistencia" ? "resistencia" : "levantamiento";
+    const tipoValor = ["numero", "tiempo", "texto"].includes(item?.tipoValor)
+      ? item.tipoValor
+      : "numero";
+    return {
+      nombre: cleanText(item?.nombre, 60),
+      categoria,
+      tipoValor,
+      unidad: cleanText(item?.unidad, 16),
+      orden: Math.floor(cleanNumber(item?.orden, 0, 9999, 0)),
+      activo: item?.activo !== false,
+    };
+  }
+
+  function sanitizeRecordFields(item) {
+    return {
+      valor: cleanText(item?.valor, 80),
+      nota: cleanText(item?.nota, 160),
+      fecha: cleanDate(item?.fecha),
+      updatedAt: cleanText(item?.updatedAt, 32) || cleanDate(item?.fecha),
     };
   }
 
@@ -145,7 +177,66 @@ const C = require("./core.js");
       };
     }).filter(Boolean);
 
-    return { version: 1, athletes, plans, payments, wods };
+    const metricIdMap = new Map();
+    const metricIds = new Set();
+    const recordIds = new Set();
+    const seenMetricNames = new Set();
+    const sourceMetrics = Array.isArray(source.rmMetrics) ? source.rmMetrics : Rm.defaultMetrics();
+    const rmMetrics = sourceMetrics
+      .slice(0, LIMITS.rmMetrics)
+      .map((item) => {
+        if (!item || typeof item !== "object") return null;
+        const fields = sanitizeMetricFields(item);
+        if (!fields.nombre) return null;
+        const dedupeKey = `${fields.categoria}:${fields.nombre.toLowerCase()}`;
+        if (seenMetricNames.has(dedupeKey)) return null;
+        seenMetricNames.add(dedupeKey);
+        const originalId = cleanText(item.id, 80);
+        const id = cleanId("rm_metric", item.id, metricIds);
+        if (originalId && !metricIdMap.has(originalId)) metricIdMap.set(originalId, id);
+        return { id, ...fields };
+      })
+      .filter(Boolean);
+
+    const seenRecords = new Map();
+    const sourceRecords = Array.isArray(source.rmRecords) ? source.rmRecords : [];
+    const rmRecords = sourceRecords
+      .slice(0, LIMITS.rmRecords)
+      .map((item) => {
+        if (!item || typeof item !== "object") return null;
+        const athleteId = athleteIdMap.get(cleanText(item.athleteId, 80));
+        const metricId = metricIdMap.get(cleanText(item.metricId, 80));
+        if (!athleteId || !metricId) return null;
+        const metric = rmMetrics.find((entry) => entry.id === metricId);
+        if (!metric) return null;
+        const fields = sanitizeRecordFields(item);
+        const check = Rm.validateMark(metric.tipoValor, fields.valor);
+        if (!check.ok) return null;
+        const key = `${athleteId}:${metricId}`;
+        const record = {
+          id: cleanId("rm_record", item.id, recordIds),
+          athleteId,
+          metricId,
+          valor: check.valor,
+          nota: fields.nota,
+          fecha: fields.fecha,
+          updatedAt: fields.updatedAt,
+        };
+        seenRecords.set(key, record);
+        return record;
+      })
+      .filter(Boolean);
+    const dedupedRecords = Array.from(new Map(seenRecords.entries()).values());
+
+    return {
+      version: 1,
+      athletes,
+      plans,
+      payments,
+      wods,
+      rmMetrics,
+      rmRecords: dedupedRecords,
+    };
   }
 
   function normalizeImported(raw) {
@@ -161,7 +252,9 @@ const C = require("./core.js");
     normalizeImported,
     normalizeState,
     sanitizeAthleteFields,
+    sanitizeMetricFields,
     sanitizePlanFields,
+    sanitizeRecordFields,
     sanitizeWodFields,
   };
 });

@@ -1,4 +1,5 @@
 const C = require("./core.js");
+const Rm = require("./rm.js");
 
 function uid(prefix) {
   const value = typeof globalThis !== "undefined" && globalThis.crypto && globalThis.crypto.randomUUID
@@ -16,11 +17,22 @@ function defaultPlans() {
   ];
 }
 
-function emptyState(existingPlans) {
+function emptyState(existingPlans, existingMetrics) {
   const plans = Array.isArray(existingPlans) && existingPlans.length > 0
     ? existingPlans.map((plan) => ({ ...plan }))
     : defaultPlans();
-  return { version: 1, athletes: [], plans, payments: [], wods: [] };
+  const rmMetrics = Array.isArray(existingMetrics) && existingMetrics.length > 0
+    ? existingMetrics.map((metric) => ({ ...metric }))
+    : Rm.defaultMetrics();
+  return {
+    version: 1,
+    athletes: [],
+    plans,
+    payments: [],
+    wods: [],
+    rmMetrics,
+    rmRecords: [],
+  };
 }
 
 function seedState() {
@@ -85,7 +97,36 @@ function seedState() {
     },
   ];
 
-  return { version: 1, athletes, plans: defaultPlans(), payments, wods };
+  const rmRecords = [
+    ["ath_ana", "rm_metric_snatch", "62.5", "PR del ciclo", -5],
+    ["ath_ana", "rm_metric_back_squat", "120", "", -12],
+    ["ath_ana", "rm_metric_5k", "20'28\"", "Carrera del box", -8],
+    ["ath_ana", "rm_metric_burpees", "80", "En 5 min", -3],
+    ["ath_carlos", "rm_metric_clean_jerk", "100", "", -10],
+    ["ath_carlos", "rm_metric_deadlift", "180", "Con cinturón", -20],
+    ["ath_carlos", "rm_metric_pushups", "60", "Sin parar", -6],
+    ["ath_maria", "rm_metric_snatch", "45", "Técnica nueva", -7],
+    ["ath_maria", "rm_metric_air_squat", "100", "", -4],
+    ["ath_maria", "rm_metric_3k", "18'17\"", "", -9],
+  ].map(([athleteId, metricId, valor, nota, offset]) => ({
+    id: `rm_record_${metricId.replace("rm_metric_", "")}_${athleteId.replace("ath_", "")}`,
+    athleteId,
+    metricId,
+    valor,
+    nota,
+    fecha: C.addDays(today, offset),
+    updatedAt: C.addDays(today, offset),
+  }));
+
+  return {
+    version: 1,
+    athletes,
+    plans: defaultPlans(),
+    payments,
+    wods,
+    rmMetrics: Rm.defaultMetrics(),
+    rmRecords,
+  };
 }
 
 module.exports = { defaultPlans, emptyState, seedState, uid };

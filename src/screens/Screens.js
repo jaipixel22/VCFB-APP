@@ -5,6 +5,7 @@ import { PaymentCard, PersonCard, PlanCard, WodCard } from "../components/cards.
 import { TvSyncButton } from "../tv/TvSyncButton.js";
 
 const C = require("../core.js");
+const Rm = require("../rm.js");
 const { formatMoney } = require("../format.js");
 
 function useStyles() {
@@ -401,7 +402,7 @@ export function BackupScreen({
       <Card>
         <Text style={styles.sectionTitle}>Respaldo del Box</Text>
         <Text style={styles.muted}>
-          Guarda una copia local con atletas, planes, pagos y WODs. Si vas a almacenar el archivo en el teléfono o en una memoria, usa respaldo cifrado con contraseña.
+          Guarda una copia local con atletas, planes, pagos, WODs y marcas RM. Si vas a almacenar el archivo en el teléfono o en una memoria, usa respaldo cifrado con contraseña.
         </Text>
         <View style={styles.row}>
           <Button label="Exportar cifrado" onPress={onExportEncrypted} style={{ flex: 1 }} />
@@ -437,12 +438,247 @@ export function BackupScreen({
       <Card>
         <Text style={styles.sectionTitle}>Estado del almacenamiento</Text>
         <Text style={styles.muted}>
-          {state.athletes.length} atletas · {state.plans.length} planes · {state.payments.length} pagos · {state.wods.length} WODs guardados en SQLite en este teléfono.
+          {state.athletes.length} atletas · {state.plans.length} planes · {state.payments.length} pagos · {state.wods.length} WODs · {(state.rmMetrics || []).filter((metric) => metric.activo !== false).length} pruebas RM · {(state.rmRecords || []).length} marcas guardadas en SQLite en este teléfono.
         </Text>
         <Text style={[styles.muted, styles.small]}>
           No hay servidor, login ni envío de datos a internet. Todo permanece exclusivamente en este dispositivo.
         </Text>
       </Card>
+    </ScrollView>
+  );
+}
+
+export function RmScreen({
+  state,
+  onAddMetric,
+  onEditMetric,
+  onToggleMetric,
+  onOpenRecord,
+  onDeleteRecord,
+}) {
+  const styles = useStyles();
+  const [view, setView] = useState("box");
+  const [category, setCategory] = useState("all");
+  const [search, setSearch] = useState("");
+  const [catalogOpen, setCatalogOpen] = useState(false);
+
+  const metrics = useMemo(() => Rm.activeMetrics(state.rmMetrics), [state.rmMetrics]);
+  const records = state.rmRecords || [];
+  const athletes = useMemo(
+    () => [...(state.athletes || [])].sort((a, b) => String(a.nombre).localeCompare(String(b.nombre), "es")),
+    [state.athletes],
+  );
+  const selectedAthlete = useMemo(
+    () => athletes.find((athlete) => String(athlete.id) === String(view)) || null,
+    [athletes, view],
+  );
+  const categoryFilter = category === "all" ? null : category;
+  const term = search.trim().toLowerCase();
+
+  const athleteMarks = useMemo(() => {
+    if (!selectedAthlete) return [];
+    return Rm.marksForAthlete(state.rmMetrics, records, selectedAthlete.id)
+      .filter((entry) => !categoryFilter || entry.metric.categoria === categoryFilter)
+      .filter((entry) => !term || String(entry.metric.nombre).toLowerCase().includes(term));
+  }, [state.rmMetrics, records, selectedAthlete, categoryFilter, term]);
+
+  const consolidated = useMemo(() => {
+    const groups = Rm.consolidate(athletes, state.rmMetrics, records, categoryFilter);
+    if (!term) return groups;
+    return groups.filter((group) => String(group.athlete.nombre).toLowerCase().includes(term));
+  }, [athletes, state.rmMetrics, records, categoryFilter, term]);
+
+  const groupsForAthlete = useMemo(() => {
+    const result = Rm.CATEGORIES.map((group) => ({
+      ...group,
+      entries: athleteMarks.filter((entry) => entry.metric.categoria === group.id),
+    })).filter((group) => group.entries.length > 0);
+    return result;
+  }, [athleteMarks]);
+
+  const catalogGroups = useMemo(
+    () => Rm.metricsByCategory(state.rmMetrics, true),
+    [state.rmMetrics],
+  );
+
+  const totalRecords = records.length;
+  const athleteCount = new Set(records.map((record) => String(record.athleteId))).size;
+
+  return (
+    <ScrollView contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
+      <View style={styles.rowBetween}>
+        <View>
+          <Text style={styles.eyebrow}>Fuerza y resistencia</Text>
+          <Text style={styles.title}>Récords del Box</Text>
+        </View>
+        <Button label="+ Prueba" small onPress={onAddMetric} />
+      </View>
+
+      <View style={styles.statGrid}>
+        <StatCard value={metrics.length} label="Pruebas activas" />
+        <StatCard value={totalRecords} label="Marcas registradas" tone="good" />
+        <StatCard value={athleteCount} label="Atletas con marcas" />
+      </View>
+
+      <View style={styles.rowBetween}>
+        <Text style={styles.sectionTitle}>Atleta</Text>
+        <Button
+          label={catalogOpen ? "Ocultar catálogo" : "Gestionar catálogo"}
+          variant="ghost"
+          small
+          onPress={() => setCatalogOpen((value) => !value)}
+        />
+      </View>
+      <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.wrap}>
+        <Button
+          label="Box (todos)"
+          variant={view === "box" ? "primary" : "ghost"}
+          small
+          onPress={() => setView("box")}
+        />
+        {athletes.map((athlete) => (
+          <Button
+            key={athlete.id}
+            label={athlete.nombre}
+            variant={String(view) === String(athlete.id) ? "primary" : "ghost"}
+            small
+            onPress={() => setView(athlete.id)}
+          />
+        ))}
+      </ScrollView>
+
+      <View style={styles.wrap}>
+        <Button
+          label="Todas"
+          variant={category === "all" ? "primary" : "ghost"}
+          small
+          onPress={() => setCategory("all")}
+        />
+        {Rm.CATEGORIES.map((item) => (
+          <Button
+            key={item.id}
+            label={item.short}
+            variant={category === item.id ? "primary" : "ghost"}
+            small
+            onPress={() => setCategory(item.id)}
+          />
+        ))}
+      </View>
+
+      <TextInput
+        style={styles.input}
+        value={search}
+        onChangeText={setSearch}
+        placeholder={selectedAthlete ? "Buscar prueba" : "Buscar atleta"}
+        placeholderTextColor={styles.muted.color}
+        autoCapitalize="none"
+      />
+
+      {catalogOpen ? (
+        <Card>
+          <View style={styles.rowBetween}>
+            <Text style={styles.sectionTitle}>Catálogo de pruebas</Text>
+            <Badge label={`${state.rmMetrics?.length || 0}`} tone="neutral" />
+          </View>
+          {catalogGroups.map((group) => (
+            <View key={group.id} style={styles.listGap}>
+              <Text style={styles.eyebrow}>{group.label}</Text>
+              {group.metrics.map((metric) => (
+                <View key={metric.id} style={styles.cardSoft}>
+                  <View style={styles.rowBetween}>
+                    <View style={{ flex: 1 }}>
+                      <Text style={[styles.bold, { color: styles.text.color }]}>{metric.nombre}</Text>
+                      <Text style={styles.muted}>
+                        {Rm.valueTypeLabel(metric.tipoValor)}
+                        {metric.unidad ? ` · ${metric.unidad}` : ""}
+                      </Text>
+                    </View>
+                    <Badge
+                      label={metric.activo ? "Activa" : "Archivada"}
+                      tone={metric.activo ? "green" : "neutral"}
+                    />
+                  </View>
+                  <View style={styles.wrap}>
+                    <Button label="Editar" variant="ghost" small onPress={() => onEditMetric(metric)} />
+                    <Button
+                      label={metric.activo ? "Archivar" : "Restaurar"}
+                      variant={metric.activo ? "danger" : "success"}
+                      small
+                      onPress={() => onToggleMetric(metric)}
+                    />
+                  </View>
+                </View>
+              ))}
+            </View>
+          ))}
+        </Card>
+      ) : null}
+
+      {selectedAthlete ? (
+        groupsForAthlete.length === 0 ? (
+          <Empty text="No hay pruebas que coincidan con el filtro." />
+        ) : (
+          groupsForAthlete.map((group) => (
+            <Card key={group.id}>
+              <View style={styles.rowBetween}>
+                <Text style={styles.sectionTitle}>{group.label}</Text>
+                <Badge label={`${group.entries.filter((entry) => entry.record).length}/${group.entries.length}`} tone="neutral" />
+              </View>
+              <View style={styles.listGap}>
+                {group.entries.map(({ metric, record }) => (
+                  <View key={metric.id} style={styles.cardSoft}>
+                    <View style={styles.rowBetween}>
+                      <View style={{ flex: 1 }}>
+                        <Text style={[styles.bold, { color: styles.text.color }]}>{metric.nombre}</Text>
+                        <Text style={record ? styles.text : styles.muted}>
+                          {record ? `${record.valor}${metric.unidad ? ` ${metric.unidad}` : ""}` : "Sin marca"}
+                        </Text>
+                        {record?.nota ? <Text style={styles.muted}>{record.nota}</Text> : null}
+                      </View>
+                      <View style={styles.wrap}>
+                        <Button
+                          label={record ? "Editar" : "Registrar"}
+                          small
+                          onPress={() => onOpenRecord(selectedAthlete, metric, record)}
+                        />
+                        {record ? (
+                          <Button
+                            label="Borrar"
+                            variant="danger"
+                            small
+                            onPress={() => onDeleteRecord(selectedAthlete, metric, record)}
+                          />
+                        ) : null}
+                      </View>
+                    </View>
+                  </View>
+                ))}
+              </View>
+            </Card>
+          ))
+        )
+      ) : consolidated.length === 0 ? (
+        <Empty text={athletes.length ? "Todavía no hay marcas registradas." : "Registra atletas para cargar sus RM."} />
+      ) : (
+        consolidated.map((group) => (
+          <Card key={group.athlete.id}>
+            <View style={styles.rowBetween}>
+              <Text style={styles.sectionTitle}>{group.athlete.nombre}</Text>
+              <Badge label={`${group.marks.length} marca${group.marks.length === 1 ? "" : "s"}`} tone="green" />
+            </View>
+            <View style={styles.listGap}>
+              {group.marks.map(({ metric, record }) => (
+                <View key={metric.id} style={styles.rowBetween}>
+                  <Text style={styles.muted}>{metric.nombre}</Text>
+                  <Text style={[styles.bold, { color: styles.text.color }]}>
+                    {record.valor}{metric.unidad ? ` ${metric.unidad}` : ""}
+                  </Text>
+                </View>
+              ))}
+            </View>
+          </Card>
+        ))
+      )}
     </ScrollView>
   );
 }

@@ -765,3 +765,168 @@ export function BackupPasswordDialog({ visible, mode, onSubmit, onClose }) {
     </DialogShell>
   );
 }
+
+export function MetricDialog({ visible, initial, onSave, onClose }) {
+  const styles = useStyles();
+  const Rm = require("../rm.js");
+  const [nombre, setNombre] = useState("");
+  const [categoria, setCategoria] = useState("levantamiento");
+  const [tipoValor, setTipoValor] = useState("numero");
+  const [unidad, setUnidad] = useState("");
+  const [error, setError] = useState("");
+
+  useEffect(() => {
+    if (!visible) return;
+    setNombre(initial?.nombre || "");
+    setCategoria(initial?.categoria || "levantamiento");
+    setTipoValor(initial?.tipoValor || "numero");
+    setUnidad(initial?.unidad || "");
+    setError("");
+  }, [visible, initial]);
+
+  async function handleSave() {
+    if (!String(nombre || "").trim()) {
+      setError("Escribe el nombre de la prueba.");
+      return;
+    }
+    setError("");
+    const result = await onSave({ nombre, categoria, tipoValor, unidad });
+    if (result && result.error) setError(result.error);
+  }
+
+  return (
+    <DialogShell
+      visible={visible}
+      title={initial ? "Editar prueba" : "Nueva prueba"}
+      error={error}
+      onClose={onClose}
+    >
+      <Field label="Nombre de la prueba">
+        <DialogTextInput
+          style={styles.input}
+          value={nombre}
+          onChangeText={(text) => { setNombre(text); if (error) setError(""); }}
+          maxLength={60}
+          placeholder="Ej: Snatch o 5K"
+          placeholderTextColor={styles.muted.color}
+        />
+      </Field>
+      <Field label="Categoría">
+        <Chips
+          options={Rm.CATEGORIES}
+          value={categoria}
+          onChange={setCategoria}
+          labelFor={(option) => option.label}
+        />
+      </Field>
+      <Field label="Tipo de marca">
+        <Chips
+          options={Rm.VALUE_TYPES}
+          value={tipoValor}
+          onChange={setTipoValor}
+          labelFor={(option) => option.label}
+        />
+        <Text style={[styles.muted, styles.small, { marginTop: 6 }]}>
+          {Rm.VALUE_TYPES.find((item) => item.id === tipoValor)?.hint || ""}
+        </Text>
+      </Field>
+      <Field label="Unidad (opcional)">
+        <DialogTextInput
+          style={styles.input}
+          value={unidad}
+          onChangeText={setUnidad}
+          maxLength={16}
+          placeholder="kg, reps, min…"
+          placeholderTextColor={styles.muted.color}
+        />
+      </Field>
+      <View style={styles.row}>
+        <Button label="Cancelar" variant="ghost" onPress={onClose} style={{ flex: 1 }} />
+        <Button label="Guardar prueba" onPress={handleSave} style={{ flex: 1 }} />
+      </View>
+    </DialogShell>
+  );
+}
+
+export function RecordDialog({ visible, athleteName, metric, initial, onSave, onClose }) {
+  const styles = useStyles();
+  const Rm = require("../rm.js");
+  const [valor, setValor] = useState("");
+  const [nota, setNota] = useState("");
+  const [fecha, setFecha] = useState("");
+  const [error, setError] = useState("");
+
+  useEffect(() => {
+    if (!visible) return;
+    setValor(initial?.valor || "");
+    setNota(initial?.nota || "");
+    setFecha(initial?.fecha || C.todayISO());
+    setError("");
+  }, [visible, initial]);
+
+  async function handleSave() {
+    const check = Rm.validateMark(metric?.tipoValor, valor);
+    if (!check.ok) {
+      setError(check.error);
+      return;
+    }
+    if (!C.isValidISODate(fecha)) {
+      setError("Escribe una fecha válida (AAAA-MM-DD).");
+      return;
+    }
+    setError("");
+    const result = await onSave({ valor: check.valor, nota, fecha });
+    if (result && result.error) setError(result.error);
+  }
+
+  const hint = Rm.VALUE_TYPES.find((item) => item.id === metric?.tipoValor)?.hint || "";
+  const keyboardType = metric?.tipoValor === "numero" ? "decimal-pad" : "default";
+
+  return (
+    <DialogShell
+      visible={visible}
+      title={metric?.nombre ? `${metric.nombre}${athleteName ? ` · ${athleteName}` : ""}` : "Marca"}
+      error={error}
+      onClose={onClose}
+    >
+      <Field label={`Marca${metric?.unidad ? ` (${metric.unidad})` : ""}`}>
+        <DialogTextInput
+          style={styles.input}
+          value={valor}
+          onChangeText={(text) => { setValor(text); if (error) setError(""); }}
+          maxLength={80}
+          keyboardType={keyboardType}
+          autoCapitalize="none"
+          autoCorrect={false}
+          placeholder={hint}
+          placeholderTextColor={styles.muted.color}
+        />
+      </Field>
+      <Field label="Nota (opcional)">
+        <DialogTextInput
+          style={styles.input}
+          value={nota}
+          onChangeText={setNota}
+          maxLength={160}
+          placeholder="Ej: PR del ciclo o 50 (Snatch)"
+          placeholderTextColor={styles.muted.color}
+        />
+      </Field>
+      <Field label="Fecha (AAAA-MM-DD)">
+        <DialogTextInput
+          style={styles.input}
+          value={fecha}
+          onChangeText={(text) => { setFecha(text); if (error) setError(""); }}
+          maxLength={10}
+          autoCapitalize="none"
+          placeholder="2026-12-03"
+          placeholderTextColor={styles.muted.color}
+        />
+      </Field>
+      <View style={styles.row}>
+        <Button label="Cancelar" variant="ghost" onPress={onClose} style={{ flex: 1 }} />
+        <Button label="Guardar marca" onPress={handleSave} style={{ flex: 1 }} />
+      </View>
+    </DialogShell>
+  );
+}

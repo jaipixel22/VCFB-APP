@@ -9,7 +9,7 @@ from fastapi import FastAPI, HTTPException, Query, WebSocket, WebSocketDisconnec
 from fastapi.middleware.cors import CORSMiddleware
 from starlette.concurrency import run_in_threadpool
 
-from . import store
+from . import rm, store
 from .config import CORS_ORIGINS
 from .models import WodPayload
 from .realtime import manager
@@ -18,12 +18,13 @@ from .realtime import manager
 @asynccontextmanager
 async def lifespan(_: FastAPI):
     await run_in_threadpool(store.init_db)
+    await run_in_threadpool(rm.init_db)
     yield
 
 
 app = FastAPI(
     title="VCFB TV Sync API",
-    description="Sincroniza el WOD activo del gimnasio con las pantallas Android TV.",
+    description="Sincroniza el WOD activo del gimnasio con las pantallas Android TV y guarda los RM del box.",
     version="1.0.0",
     lifespan=lifespan,
 )
@@ -132,3 +133,6 @@ async def tv_socket(
         pass
     finally:
         await manager.disconnect(websocket, room)
+
+
+app.include_router(rm.router)

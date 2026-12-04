@@ -16,9 +16,11 @@ import { StatusBar as ExpoStatusBar } from "expo-status-bar";
 import {
   AthleteDialog,
   BackupPasswordDialog,
+  MetricDialog,
   PaymentDialog,
   PinDialog,
   PlanDialog,
+  RecordDialog,
   WodDialog,
 } from "./src/components/Dialogs.js";
 import { Button, StylesContext, makeStyles } from "./src/components/ui.js";
@@ -29,6 +31,7 @@ import {
   BackupScreen,
   HomeScreen,
   PaymentsScreen,
+  RmScreen,
   WodsScreen,
 } from "./src/screens/Screens.js";
 import { palette } from "./src/theme.js";
@@ -37,6 +40,7 @@ import * as Vault from "./src/crypto.js";
 
 const C = require("./src/core.js");
 const V = require("./src/validation.js");
+const Rm = require("./src/rm.js");
 const Seed = require("./src/seed.js");
 
 const MAX_IMPORT_BYTES = 5 * 1024 * 1024;
@@ -59,12 +63,15 @@ const CLOSED_DIALOGS = {
   plan: { visible: false, initial: null },
   pin: { visible: false, mode: "create" },
   backupPassword: { visible: false, mode: "export", pendingEnvelope: null },
+  metric: { visible: false, initial: null },
+  record: { visible: false, athlete: null, metric: null, initial: null },
 };
 const TABS = [
   { id: "home", label: "Inicio", icon: "◉" },
   { id: "athletes", label: "Atletas", icon: "👥" },
   { id: "payments", label: "Pagos", icon: "💵" },
   { id: "wods", label: "WODs", icon: "🏋️" },
+  { id: "rm", label: "RM", icon: "🏅" },
   { id: "backup", label: "Respaldo", icon: "🛟" },
 ];
 
@@ -546,6 +553,94 @@ export default function App() {
     return { ok: true };
   }
 
+  async function saveMetric(payload) {
+    const initial = dialogs.metric.initial;
+    const check = Rm.validateMetric(payload, stateRef.current?.rmMetrics || [], initial?.id);
+    if (!check.ok) return { error: check.error };
+    const res = await commit((current) => {
+      const metrics = current.rmMetrics || [];
+      if (initial) {
+        return {
+          ...current,
+          rmMetrics: metrics.map((item) =>
+            String(item.id) === String(initial.id) ? { ...item, ...check.metric } : item,
+          ),
+        };
+      }
+      return {
+        ...current,
+        rmMetrics: [
+          ...metrics,
+          {
+            id: Seed.uid("rm_metric"),
+            ...check.metric,
+            orden: Rm.nextOrder(metrics, check.metric.categoria),
+            activo: true,
+          },
+        ],
+      };
+    }, initial ? "Prueba actualizada." : "Prueba añadida al catálogo.");
+    if (!res.ok) return { error: res.error };
+    closeDialog("metric");
+    return { ok: true };
+  }
+
+  async function toggleMetric(metric) {
+    const archiving = metric.activo !== false;
+    const res = await commit((current) => ({
+      ...current,
+      rmMetrics: (current.rmMetrics || []).map((item) =>
+        String(item.id) === String(metric.id) ? { ...item, activo: !archiving } : item,
+      ),
+    }), archiving ? "Prueba archivada." : "Prueba restaurada.");
+    if (!res.ok) showToast(res.error);
+  }
+
+  async function saveRecord(payload) {
+    const athlete = dialogs.record.athlete;
+    const metric = dialogs.record.metric;
+    if (!athlete || !metric) return { error: "Selecciona un atleta y una prueba." };
+    const check = Rm.validateMark(metric.tipoValor, payload.valor);
+    if (!check.ok) return { error: check.error };
+    if (!C.isValidISODate(payload.fecha)) {
+      return { error: "Escribe una fecha válida (AAAA-MM-DD)." };
+    }
+    const existing = Rm.findRecord(
+      stateRef.current?.rmRecords || [],
+      athlete.id,
+      metric.id,
+    );
+    const record = {
+      id: existing?.id || Seed.uid("rm_record"),
+      athleteId: athlete.id,
+      metricId: metric.id,
+      valor: check.valor,
+      nota: V.cleanText(payload.nota, 160),
+      fecha: payload.fecha,
+      updatedAt: new Date().toISOString(),
+    };
+    const res = await commit((current) => ({
+      ...current,
+      rmRecords: [...(current.rmRecords || []).filter((item) => String(item.id) !== String(record.id)), record],
+    }), existing ? "Marca actualizada." : "Marca registrada.");
+    if (!res.ok) return { error: res.error };
+    closeDialog("record");
+    return { ok: true };
+  }
+
+  function deleteRecord(athlete, metric) {
+    confirmDelete(
+      "Borrar marca",
+      `¿Borrar la marca de ${athlete.nombre} en ${metric.nombre}?`,
+      async () => {
+        await commit((current) => ({
+          ...current,
+          rmRecords: Rm.removeRecord(current.rmRecords || [], athlete.id, metric.id),
+        }), "Marca eliminada.");
+      },
+    );
+  }
+
   async function saveWod(payload) {
     if (!C.isValidISODate(payload.fecha)) {
       return { error: "Escribe una fecha válida (AAAA-MM-DD)." };
@@ -746,12 +841,12 @@ export default function App() {
   }
 
   function wipeData() {
-    Alert.alert("Borrar registros", "Se borrarán atletas, pagos y WODs. Los planes se mantienen.", [
+    Alert.alert("Borrar registros", "Se borrarán atletas, pagos, WODs y marcas RM. Los planes y el catálogo de pruebas se mantienen.", [
       { text: "Cancelar", style: "cancel" },
       {
         text: "Borrar",
         style: "destructive",
-        onPress: () => commit((current) => Seed.emptyState(current?.plans), "Registros borrados."),
+        onPress: () => commit((current) => Seed.emptyState(current?.plans, current?.rmMetrics), "Registros borrados."),
       },
     ]);
   }
@@ -905,6 +1000,20 @@ export default function App() {
         />
       );
     }
+    if (tab === "rm") {
+      return (
+        <RmScreen
+          state={state}
+          onAddMetric={() => openDialog("metric", { initial: null })}
+          onEditMetric={(metric) => openDialog("metric", { initial: metric })}
+          onToggleMetric={toggleMetric}
+          onOpenRecord={(athlete, metric, record) =>
+            openDialog("record", { athlete, metric, initial: record })
+          }
+          onDeleteRecord={deleteRecord}
+        />
+      );
+    }
     return (
       <BackupScreen
         state={state}
@@ -1017,6 +1126,20 @@ export default function App() {
             initial={dialogs.plan.initial}
             onSave={savePlan}
             onClose={() => closeDialog("plan")}
+          />
+          <MetricDialog
+            visible={dialogs.metric.visible}
+            initial={dialogs.metric.initial}
+            onSave={saveMetric}
+            onClose={() => closeDialog("metric")}
+          />
+          <RecordDialog
+            visible={dialogs.record.visible}
+            athleteName={dialogs.record.athlete?.nombre || ""}
+            metric={dialogs.record.metric}
+            initial={dialogs.record.initial}
+            onSave={saveRecord}
+            onClose={() => closeDialog("record")}
           />
           <PinDialog
             visible={dialogs.pin.visible}
