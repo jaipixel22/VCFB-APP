@@ -68,8 +68,26 @@ function phasePalette(phase) {
   };
 }
 
-function WidgetButton({ label, accessibilityLabel, onPress, primary, height }) {
+function WidgetButton({
+  label,
+  accessibilityLabel,
+  onPress,
+  primary,
+  height,
+  fontSize,
+  onFocusChange,
+}) {
   const [focused, setFocused] = useState(false);
+
+  const handleFocus = () => {
+    setFocused(true);
+    if (onFocusChange) onFocusChange(true);
+  };
+
+  const handleBlur = () => {
+    setFocused(false);
+    if (onFocusChange) onFocusChange(false);
+  };
 
   return (
     <Pressable
@@ -77,8 +95,8 @@ function WidgetButton({ label, accessibilityLabel, onPress, primary, height }) {
       accessibilityLabel={accessibilityLabel}
       focusable
       onPress={onPress}
-      onFocus={() => setFocused(true)}
-      onBlur={() => setFocused(false)}
+      onFocus={handleFocus}
+      onBlur={handleBlur}
       style={[
         styles.controlButton,
         { height },
@@ -87,7 +105,11 @@ function WidgetButton({ label, accessibilityLabel, onPress, primary, height }) {
       ]}
     >
       <Text
-        style={[styles.controlButtonText, primary && styles.controlButtonTextPrimary]}
+        style={[
+          styles.controlButtonText,
+          { fontSize },
+          primary && styles.controlButtonTextPrimary,
+        ]}
         allowFontScaling={false}
       >
         {label}
@@ -96,8 +118,18 @@ function WidgetButton({ label, accessibilityLabel, onPress, primary, height }) {
   );
 }
 
-function GearButton({ onPress, size }) {
+function GearButton({ onPress, size, onFocusChange }) {
   const [focused, setFocused] = useState(false);
+
+  const handleFocus = () => {
+    setFocused(true);
+    if (onFocusChange) onFocusChange(true);
+  };
+
+  const handleBlur = () => {
+    setFocused(false);
+    if (onFocusChange) onFocusChange(false);
+  };
 
   return (
     <Pressable
@@ -105,8 +137,8 @@ function GearButton({ onPress, size }) {
       accessibilityLabel="Configurar el temporizador Tabata"
       focusable
       onPress={onPress}
-      onFocus={() => setFocused(true)}
-      onBlur={() => setFocused(false)}
+      onFocus={handleFocus}
+      onBlur={handleBlur}
       style={[
         styles.gearButton,
         {
@@ -130,6 +162,7 @@ export function TabataTimerWidget() {
   const [config, setConfig] = useState(DEFAULT_TIMER_CONFIG);
   const [timer, setTimer] = useState(() => createInitialState(DEFAULT_TIMER_CONFIG));
   const [settingsOpen, setSettingsOpen] = useState(false);
+  const [focusedCount, setFocusedCount] = useState(0);
 
   const configRef = useRef(config);
   const timerRef = useRef(timer);
@@ -274,6 +307,12 @@ export function TabataTimerWidget() {
 
   const closeSettings = useCallback(() => setSettingsOpen(false), []);
 
+  const handleChildFocusChange = useCallback((isFocused) => {
+    setFocusedCount((current) => Math.max(0, current + (isFocused ? 1 : -1)));
+  }, []);
+
+  const widgetFocused = focusedCount > 0;
+
   const palette = phasePalette(timer.phase);
   const duration = phaseDuration(timer.phase, config);
   const progress =
@@ -285,16 +324,17 @@ export function TabataTimerWidget() {
 
   const rounds = Math.max(1, config.rounds);
   const currentRound = clamp(timer.round, 1, rounds);
-  const widgetWidth = clamp(Math.round(width * 0.235), 286, 380);
-  const timeFontSize = clamp(Math.round(width * 0.034), 42, 68);
-  const badgeFontSize = clamp(Math.round(width * 0.008), 11, 15);
-  const roundFontSize = clamp(Math.round(width * 0.008), 11, 15);
-  const gearSize = clamp(Math.round(height * 0.045), 34, 46);
-  const controlHeight = clamp(Math.round(height * 0.058), 42, 58);
+  const widgetWidth = clamp(Math.round(width * 0.34), 400, 560);
+  const timeFontSize = clamp(Math.round(width * 0.062), 76, 124);
+  const badgeFontSize = clamp(Math.round(width * 0.016), 18, 26);
+  const roundFontSize = clamp(Math.round(width * 0.015), 16, 24);
+  const gearSize = clamp(Math.round(height * 0.085), 58, 84);
+  const controlHeight = clamp(Math.round(height * 0.1), 68, 100);
+  const controlFontSize = clamp(Math.round(height * 0.045), 30, 44);
 
   return (
     <View style={styles.root} pointerEvents="box-none">
-      <View style={[styles.widget, { width: widgetWidth }]}>
+      <View style={[styles.widget, { width: widgetWidth }, widgetFocused && styles.widgetFocused]}>
         <View style={styles.topRow}>
           <View
             style={[
@@ -327,7 +367,11 @@ export function TabataTimerWidget() {
             RONDA {currentRound} / {rounds}
           </Text>
 
-          <GearButton size={gearSize} onPress={openSettings} />
+          <GearButton
+            size={gearSize}
+            onPress={openSettings}
+            onFocusChange={handleChildFocusChange}
+          />
         </View>
 
         <Text
@@ -336,7 +380,7 @@ export function TabataTimerWidget() {
             {
               color: palette.time,
               fontSize: timeFontSize,
-              lineHeight: Math.round(timeFontSize * 1.02),
+              lineHeight: Math.round(timeFontSize * 1.04),
             },
           ]}
           allowFontScaling={false}
@@ -368,12 +412,16 @@ export function TabataTimerWidget() {
             onPress={toggleRunning}
             primary
             height={controlHeight}
+            fontSize={controlFontSize}
+            onFocusChange={handleChildFocusChange}
           />
           <WidgetButton
             label="↺"
             accessibilityLabel="Reiniciar el temporizador"
             onPress={resetTimer}
             height={controlHeight}
+            fontSize={controlFontSize}
+            onFocusChange={handleChildFocusChange}
           />
         </View>
       </View>
@@ -391,39 +439,42 @@ export function TabataTimerWidget() {
 const styles = StyleSheet.create({
   root: {
     position: "absolute",
-    right: 24,
-    bottom: 24,
-    zIndex: 30,
-    elevation: 20,
+    right: 36,
+    bottom: 36,
+    zIndex: 40,
+    elevation: 28,
   },
   widget: {
-    borderRadius: 18,
-    borderWidth: 1,
-    borderColor: "rgba(255, 255, 255, 0.16)",
-    backgroundColor: "rgba(10, 10, 10, 0.92)",
-    padding: 14,
-    gap: 10,
+    borderRadius: 24,
+    borderWidth: 3,
+    borderColor: "#2A2A2A",
+    backgroundColor: "#0A0A0A",
+    padding: 22,
+    gap: 14,
     shadowColor: "#000000",
-    shadowOpacity: 0.55,
-    shadowRadius: 18,
-    shadowOffset: { width: 0, height: 10 },
+    shadowOpacity: 0.9,
+    shadowRadius: 26,
+    shadowOffset: { width: 0, height: 14 },
+  },
+  widgetFocused: {
+    borderColor: WORK_RED,
   },
   topRow: {
     flexDirection: "row",
     alignItems: "center",
-    gap: 8,
+    gap: 10,
   },
   badge: {
     minWidth: 0,
     flexShrink: 1,
-    borderRadius: 8,
-    borderWidth: 1,
-    paddingHorizontal: 10,
-    paddingVertical: 5,
+    borderRadius: 10,
+    borderWidth: 2,
+    paddingHorizontal: 14,
+    paddingVertical: 8,
   },
   badgeText: {
     fontWeight: "900",
-    letterSpacing: 1.2,
+    letterSpacing: 1.4,
   },
   rounds: {
     flex: 1,
@@ -437,12 +488,11 @@ const styles = StyleSheet.create({
     alignItems: "center",
     justifyContent: "center",
     backgroundColor: colors.surface,
-    borderWidth: 1,
-    borderColor: colors.border,
+    borderWidth: 3,
+    borderColor: "#2A2A2A",
   },
   gearButtonFocused: {
-    borderWidth: 3,
-    borderColor: "#FFFFFF",
+    borderColor: WORK_RED,
     backgroundColor: colors.surfaceAlt,
   },
   gearButtonText: {
@@ -456,26 +506,26 @@ const styles = StyleSheet.create({
     fontVariant: ["tabular-nums"],
   },
   progressTrack: {
-    height: 4,
-    borderRadius: 2,
-    backgroundColor: "rgba(255, 255, 255, 0.12)",
+    height: 8,
+    borderRadius: 4,
+    backgroundColor: "rgba(255, 255, 255, 0.14)",
     overflow: "hidden",
   },
   progressFill: {
     height: "100%",
-    borderRadius: 2,
+    borderRadius: 4,
   },
   controls: {
     flexDirection: "row",
-    gap: 10,
+    gap: 14,
   },
   controlButton: {
     flex: 1,
     alignItems: "center",
     justifyContent: "center",
-    borderRadius: 12,
-    borderWidth: 1,
-    borderColor: colors.border,
+    borderRadius: 16,
+    borderWidth: 3,
+    borderColor: "#2A2A2A",
     backgroundColor: colors.surface,
   },
   controlButtonPrimary: {
@@ -483,18 +533,15 @@ const styles = StyleSheet.create({
     borderColor: colors.accent,
   },
   controlButtonFocused: {
-    borderWidth: 3,
     borderColor: WORK_RED,
     backgroundColor: colors.surfaceAlt,
   },
   controlButtonPrimaryFocused: {
-    borderWidth: 3,
     borderColor: "#FFFFFF",
     backgroundColor: WORK_RED,
   },
   controlButtonText: {
     color: colors.text,
-    fontSize: 22,
     fontWeight: "900",
   },
   controlButtonTextPrimary: {

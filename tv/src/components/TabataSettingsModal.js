@@ -23,7 +23,7 @@ const ROWS = [
   { key: "rounds", label: "RONDAS", suffix: "" },
 ];
 
-function StepButton({ label, accessibilityLabel, onPress, disabled }) {
+function StepButton({ label, accessibilityLabel, onPress, disabled, hasTVPreferredFocus }) {
   const [focused, setFocused] = useState(false);
 
   return (
@@ -31,6 +31,7 @@ function StepButton({ label, accessibilityLabel, onPress, disabled }) {
       accessibilityRole="button"
       accessibilityLabel={accessibilityLabel}
       focusable={!disabled}
+      hasTVPreferredFocus={hasTVPreferredFocus}
       disabled={disabled}
       onPress={onPress}
       onFocus={() => setFocused(true)}
@@ -41,7 +42,10 @@ function StepButton({ label, accessibilityLabel, onPress, disabled }) {
         disabled && styles.stepButtonDisabled,
       ]}
     >
-      <Text style={styles.stepButtonText} allowFontScaling={false}>
+      <Text
+        style={[styles.stepButtonText, focused && styles.stepButtonTextFocused]}
+        allowFontScaling={false}
+      >
         {label}
       </Text>
     </Pressable>
@@ -118,7 +122,7 @@ export function TabataSettingsModal({ visible, config, onApply, onCancel }) {
             </Text>
 
             <View style={styles.rows}>
-              {ROWS.map((row) => {
+              {ROWS.map((row, rowIndex) => {
                 const limit = TIMER_LIMITS[row.key];
                 const value = draft[row.key];
 
@@ -134,6 +138,7 @@ export function TabataSettingsModal({ visible, config, onApply, onCancel }) {
                         accessibilityLabel={`Reducir ${row.label.toLowerCase()}`}
                         onPress={() => adjust(row.key, -1)}
                         disabled={value <= limit.min}
+                        hasTVPreferredFocus={rowIndex === 0}
                       />
 
                       <Text style={styles.rowValue} allowFontScaling={false}>
@@ -172,7 +177,6 @@ export function TabataSettingsModal({ visible, config, onApply, onCancel }) {
               <DialogButton
                 label="Guardar y aplicar"
                 variant="primary"
-                hasTVPreferredFocus
                 onPress={() => onApply(draft)}
               />
             </View>
@@ -188,85 +192,84 @@ const styles = StyleSheet.create({
     flex: 1,
     alignItems: "center",
     justifyContent: "center",
-    padding: 24,
+    padding: 32,
   },
   backdrop: {
     ...StyleSheet.absoluteFillObject,
-    backgroundColor: "rgba(0, 0, 0, 0.84)",
+    backgroundColor: "rgba(0, 0, 0, 0.92)",
   },
   card: {
-    width: "76%",
-    maxWidth: 820,
-    maxHeight: "90%",
-    borderRadius: 24,
-    borderWidth: 1,
-    borderColor: colors.border,
-    backgroundColor: colors.surface,
+    width: "82%",
+    maxWidth: 900,
+    maxHeight: "92%",
+    borderRadius: 28,
+    borderWidth: 2,
+    borderColor: "#2A2A2A",
+    backgroundColor: "#0A0A0A",
     overflow: "hidden",
   },
   scroll: {
-    padding: 28,
-    gap: 14,
+    padding: 34,
+    gap: 18,
   },
   eyebrow: {
     color: "#FF1E1E",
-    fontSize: 12,
+    fontSize: 15,
     fontWeight: "900",
-    letterSpacing: 2.4,
+    letterSpacing: 2.6,
   },
   title: {
     color: colors.text,
-    fontSize: 30,
+    fontSize: 38,
     fontWeight: "900",
     letterSpacing: -0.4,
   },
   description: {
     color: colors.muted,
-    fontSize: 15,
-    lineHeight: 22,
+    fontSize: 19,
+    lineHeight: 28,
   },
   rows: {
-    gap: 10,
-    marginTop: 4,
+    gap: 14,
+    marginTop: 6,
   },
   row: {
-    minHeight: 64,
+    minHeight: 88,
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "space-between",
-    gap: 16,
-    borderRadius: 16,
+    gap: 20,
+    borderRadius: 18,
     borderWidth: 1,
     borderColor: colors.border,
     backgroundColor: colors.surfaceAlt,
-    paddingHorizontal: 18,
-    paddingVertical: 10,
+    paddingHorizontal: 22,
+    paddingVertical: 12,
   },
   rowLabel: {
     flex: 1,
     minWidth: 0,
     color: colors.text,
-    fontSize: 15,
+    fontSize: 20,
     fontWeight: "900",
     letterSpacing: 1.6,
   },
   stepper: {
     flexDirection: "row",
     alignItems: "center",
-    gap: 10,
+    gap: 14,
   },
   stepButton: {
-    width: 52,
-    height: 52,
-    borderRadius: 13,
-    borderWidth: 1,
-    borderColor: colors.border,
+    width: 68,
+    height: 68,
+    borderRadius: 16,
+    borderWidth: 3,
+    borderColor: "#2A2A2A",
     backgroundColor: colors.bg,
     alignItems: "center",
     justifyContent: "center",
   },
   stepButtonFocused: {
-    borderWidth: 3,
     borderColor: "#FF1E1E",
     backgroundColor: colors.surface,
   },
@@ -275,34 +278,37 @@ const styles = StyleSheet.create({
   },
   stepButtonText: {
     color: colors.text,
-    fontSize: 28,
+    fontSize: 36,
     fontWeight: "900",
-    lineHeight: 32,
+    lineHeight: 42,
+  },
+  stepButtonTextFocused: {
+    color: "#FFFFFF",
   },
   rowValue: {
-    minWidth: 72,
+    minWidth: 90,
     color: colors.text,
-    fontSize: 26,
+    fontSize: 34,
     fontWeight: "900",
     textAlign: "center",
   },
   rowSuffix: {
     color: colors.muted,
-    fontSize: 16,
+    fontSize: 20,
     fontWeight: "800",
   },
   totalBox: {
-    marginTop: 4,
+    marginTop: 6,
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "space-between",
-    gap: 16,
-    borderRadius: 16,
-    borderWidth: 1,
+    gap: 20,
+    borderRadius: 18,
+    borderWidth: 2,
     borderColor: "rgba(255, 30, 30, 0.55)",
     backgroundColor: "rgba(255, 30, 30, 0.10)",
-    paddingHorizontal: 20,
-    paddingVertical: 14,
+    paddingHorizontal: 24,
+    paddingVertical: 18,
   },
   totalTextWrap: {
     flex: 1,
@@ -310,19 +316,19 @@ const styles = StyleSheet.create({
   },
   totalLabel: {
     color: "#FF1E1E",
-    fontSize: 13,
+    fontSize: 16,
     fontWeight: "900",
     letterSpacing: 2,
   },
   totalHint: {
     marginTop: 4,
     color: colors.muted,
-    fontSize: 13,
+    fontSize: 16,
     fontWeight: "700",
   },
   totalValue: {
     color: colors.text,
-    fontSize: 36,
+    fontSize: 46,
     fontWeight: "900",
     letterSpacing: 1,
     fontVariant: ["tabular-nums"],
@@ -331,16 +337,16 @@ const styles = StyleSheet.create({
     flexDirection: "row",
     flexWrap: "wrap",
     justifyContent: "flex-end",
-    gap: 12,
-    marginTop: 8,
+    gap: 16,
+    marginTop: 10,
   },
   dialogButton: {
-    minHeight: 54,
-    minWidth: 150,
-    paddingHorizontal: 22,
-    borderRadius: 14,
-    borderWidth: 1,
-    borderColor: colors.border,
+    minHeight: 70,
+    minWidth: 200,
+    paddingHorizontal: 30,
+    borderRadius: 16,
+    borderWidth: 3,
+    borderColor: "#2A2A2A",
     backgroundColor: colors.bg,
     alignItems: "center",
     justifyContent: "center",
@@ -350,18 +356,16 @@ const styles = StyleSheet.create({
     borderColor: colors.accent,
   },
   dialogButtonFocused: {
-    borderWidth: 3,
     borderColor: "#FF1E1E",
     backgroundColor: colors.surfaceAlt,
   },
   dialogButtonPrimaryFocused: {
-    borderWidth: 3,
     borderColor: "#FFFFFF",
     backgroundColor: "#FF1E1E",
   },
   dialogButtonText: {
     color: colors.text,
-    fontSize: 16,
+    fontSize: 21,
     fontWeight: "900",
   },
   dialogButtonTextPrimary: {
