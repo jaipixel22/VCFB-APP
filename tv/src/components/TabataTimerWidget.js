@@ -4,6 +4,7 @@ import {
   StyleSheet,
   Text,
   View,
+  findNodeHandle,
   useWindowDimensions,
 } from "react-native";
 import { colors } from "../theme.js";
@@ -76,6 +77,12 @@ function WidgetButton({
   height,
   fontSize,
   onFocusChange,
+  buttonRef,
+  hasTVPreferredFocus,
+  nextFocusUp,
+  nextFocusDown,
+  nextFocusLeft,
+  nextFocusRight,
 }) {
   const [focused, setFocused] = useState(false);
 
@@ -91,9 +98,16 @@ function WidgetButton({
 
   return (
     <Pressable
+      ref={buttonRef}
+      accessible
       accessibilityRole="button"
       accessibilityLabel={accessibilityLabel}
       focusable
+      hasTVPreferredFocus={hasTVPreferredFocus}
+      nextFocusUp={nextFocusUp}
+      nextFocusDown={nextFocusDown}
+      nextFocusLeft={nextFocusLeft}
+      nextFocusRight={nextFocusRight}
       onPress={onPress}
       onFocus={handleFocus}
       onBlur={handleBlur}
@@ -109,6 +123,7 @@ function WidgetButton({
           styles.controlButtonText,
           { fontSize },
           primary && styles.controlButtonTextPrimary,
+          focused && styles.controlButtonTextFocused,
         ]}
         allowFontScaling={false}
       >
@@ -118,7 +133,17 @@ function WidgetButton({
   );
 }
 
-function GearButton({ onPress, size, onFocusChange }) {
+function GearButton({
+  onPress,
+  size,
+  onFocusChange,
+  buttonRef,
+  hasTVPreferredFocus,
+  nextFocusUp,
+  nextFocusDown,
+  nextFocusLeft,
+  nextFocusRight,
+}) {
   const [focused, setFocused] = useState(false);
 
   const handleFocus = () => {
@@ -133,9 +158,16 @@ function GearButton({ onPress, size, onFocusChange }) {
 
   return (
     <Pressable
+      ref={buttonRef}
+      accessible
       accessibilityRole="button"
       accessibilityLabel="Configurar el temporizador Tabata"
       focusable
+      hasTVPreferredFocus={hasTVPreferredFocus}
+      nextFocusUp={nextFocusUp}
+      nextFocusDown={nextFocusDown}
+      nextFocusLeft={nextFocusLeft}
+      nextFocusRight={nextFocusRight}
       onPress={onPress}
       onFocus={handleFocus}
       onBlur={handleBlur}
@@ -163,6 +195,22 @@ export function TabataTimerWidget() {
   const [timer, setTimer] = useState(() => createInitialState(DEFAULT_TIMER_CONFIG));
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [focusedCount, setFocusedCount] = useState(0);
+  const [preferGearFocus, setPreferGearFocus] = useState(false);
+  const [focusTags, setFocusTags] = useState({ play: null, restart: null, gear: null });
+
+  const playRef = useRef(null);
+  const restartRef = useRef(null);
+  const gearRef = useRef(null);
+
+  useEffect(() => {
+    const handles = {
+      play: findNodeHandle(playRef.current),
+      restart: findNodeHandle(restartRef.current),
+      gear: findNodeHandle(gearRef.current),
+    };
+
+    setFocusTags(handles);
+  }, []);
 
   const configRef = useRef(config);
   const timerRef = useRef(timer);
@@ -305,7 +353,10 @@ export function TabataTimerWidget() {
     [commit],
   );
 
-  const closeSettings = useCallback(() => setSettingsOpen(false), []);
+  const closeSettings = useCallback(() => {
+    setSettingsOpen(false);
+    setPreferGearFocus(true);
+  }, []);
 
   const handleChildFocusChange = useCallback((isFocused) => {
     setFocusedCount((current) => Math.max(0, current + (isFocused ? 1 : -1)));
@@ -324,17 +375,19 @@ export function TabataTimerWidget() {
 
   const rounds = Math.max(1, config.rounds);
   const currentRound = clamp(timer.round, 1, rounds);
-  const widgetWidth = clamp(Math.round(width * 0.34), 400, 560);
-  const timeFontSize = clamp(Math.round(width * 0.062), 76, 124);
-  const badgeFontSize = clamp(Math.round(width * 0.016), 18, 26);
-  const roundFontSize = clamp(Math.round(width * 0.015), 16, 24);
-  const gearSize = clamp(Math.round(height * 0.085), 58, 84);
-  const controlHeight = clamp(Math.round(height * 0.1), 68, 100);
-  const controlFontSize = clamp(Math.round(height * 0.045), 30, 44);
+  const widgetWidth = clamp(Math.round(width * 0.34), 340, 560);
+  const timeFontSize = clamp(Math.round(widgetWidth * 0.2), 64, 118);
+  const badgeFontSize = clamp(Math.round(widgetWidth * 0.05), 16, 26);
+  const roundFontSize = clamp(Math.round(widgetWidth * 0.042), 15, 22);
+  const gearSize = clamp(Math.round(widgetWidth * 0.15), 52, 84);
+  const controlHeight = clamp(Math.round(height * 0.1), 64, 100);
+  const controlFontSize = clamp(Math.round(controlHeight * 0.5), 26, 46);
 
   return (
-    <View style={styles.root} pointerEvents="box-none">
-      <View style={[styles.widget, { width: widgetWidth }, widgetFocused && styles.widgetFocused]}>
+    <View style={styles.root}>
+      <View
+        style={[styles.widget, { maxWidth: widgetWidth }, widgetFocused && styles.widgetFocused]}
+      >
         <View style={styles.topRow}>
           <View
             style={[
@@ -371,6 +424,10 @@ export function TabataTimerWidget() {
             size={gearSize}
             onPress={openSettings}
             onFocusChange={handleChildFocusChange}
+            buttonRef={gearRef}
+            hasTVPreferredFocus={preferGearFocus}
+            nextFocusDown={focusTags.play}
+            nextFocusLeft={focusTags.restart}
           />
         </View>
 
@@ -414,6 +471,10 @@ export function TabataTimerWidget() {
             height={controlHeight}
             fontSize={controlFontSize}
             onFocusChange={handleChildFocusChange}
+            buttonRef={playRef}
+            hasTVPreferredFocus={!preferGearFocus}
+            nextFocusUp={focusTags.gear}
+            nextFocusRight={focusTags.restart}
           />
           <WidgetButton
             label="↺"
@@ -422,6 +483,9 @@ export function TabataTimerWidget() {
             height={controlHeight}
             fontSize={controlFontSize}
             onFocusChange={handleChildFocusChange}
+            buttonRef={restartRef}
+            nextFocusUp={focusTags.gear}
+            nextFocusLeft={focusTags.play}
           />
         </View>
       </View>
@@ -438,13 +502,15 @@ export function TabataTimerWidget() {
 
 const styles = StyleSheet.create({
   root: {
-    position: "absolute",
-    right: 36,
-    bottom: 36,
-    zIndex: 40,
-    elevation: 28,
+    flex: 1,
+    width: "100%",
+    alignItems: "center",
+    justifyContent: "center",
+    paddingVertical: 24,
+    paddingHorizontal: 28,
   },
   widget: {
+    width: "100%",
     borderRadius: 24,
     borderWidth: 3,
     borderColor: "#2A2A2A",
@@ -543,6 +609,9 @@ const styles = StyleSheet.create({
   controlButtonText: {
     color: colors.text,
     fontWeight: "900",
+  },
+  controlButtonTextFocused: {
+    color: "#FFFFFF",
   },
   controlButtonTextPrimary: {
     color: "#FFFFFF",

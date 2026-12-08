@@ -28,6 +28,7 @@ function StepButton({ label, accessibilityLabel, onPress, disabled, hasTVPreferr
 
   return (
     <Pressable
+      accessible
       accessibilityRole="button"
       accessibilityLabel={accessibilityLabel}
       focusable={!disabled}
@@ -58,8 +59,10 @@ function DialogButton({ label, onPress, variant = "ghost", hasTVPreferredFocus }
 
   return (
     <Pressable
+      accessible
       accessibilityRole="button"
       accessibilityLabel={label}
+      focusable
       hasTVPreferredFocus={hasTVPreferredFocus}
       onPress={onPress}
       onFocus={() => setFocused(true)}

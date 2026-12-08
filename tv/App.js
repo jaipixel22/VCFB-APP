@@ -165,16 +165,20 @@ export default function App() {
   return (
     <View style={styles.root}>
       <ExpoStatusBar hidden />
-      <WodBoard
-        wod={wod}
-        address={receiver.address}
-        port={receiver.port || DEFAULT_PORT}
-        token={receiver.token}
-        serverRunning={receiver.running}
-        onOpenSettings={() => setSettingsOpen(true)}
-        onClearWod={clearWod}
-      />
-      <TabataTimerWidget />
+      <View style={styles.boardZone}>
+        <WodBoard
+          wod={wod}
+          address={receiver.address}
+          port={receiver.port || DEFAULT_PORT}
+          token={receiver.token}
+          serverRunning={receiver.running}
+          onOpenSettings={() => setSettingsOpen(true)}
+          onClearWod={clearWod}
+        />
+      </View>
+      <View style={styles.timerZone}>
+        <TabataTimerWidget />
+      </View>
       <SettingsOverlay
         visible={settingsOpen}
         address={receiver.address}
@@ -191,6 +195,18 @@ export default function App() {
 const styles = StyleSheet.create({
   root: {
     flex: 1,
+    flexDirection: "row",
+    backgroundColor: colors.bg,
+  },
+  boardZone: {
+    flex: 1,
+    minWidth: 0,
+    borderRightWidth: 1,
+    borderRightColor: colors.border,
+  },
+  timerZone: {
+    flex: 1,
+    minWidth: 0,
     backgroundColor: colors.bg,
   },
   center: {
