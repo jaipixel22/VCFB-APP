@@ -17,6 +17,9 @@ tipografía adaptativa para leerla a 10–15 metros.
   en pantalla.
 - **Configuración con el control remoto**: el engranaje ⚙ de la esquina muestra la
   dirección de la TV y permite reiniciar el receptor sin recompilar.
+- **Temporizador Tabata / HIIT flotante** en la esquina inferior derecha: preparación,
+  trabajo, descanso, rondas, play/pausa, reinicio, configuración con el control remoto y
+  pitidos de cuenta regresiva/cambio de fase mediante audio nativo de Android.
 - Identidad Victory CrossFit Box: `#0A0A0A`, `#171717`, `#E11D48`, texto blanco.
 - **Android TV nativo**: Leanback launcher, banner TV y `usesCleartextTraffic` para
   HTTP en la red local.
@@ -54,6 +57,9 @@ npm run android
 4. Pulsa **«📺 Enviar WOD de hoy a TV»**. La pizarra se actualiza al instante.
 5. Con el control remoto, usa los botones de la esquina superior derecha: **− / +** para
    el zoom del WOD, **✕** para borrarlo y **⚙** para ver la dirección o reiniciar el receptor.
+6. El **temporizador Tabata / HIIT** flota en la esquina inferior derecha. Usa **▶ / ❚❚**
+   para iniciar o pausar, **↺** para reiniciar y el **⚙** del widget para ajustar
+   preparación, trabajo, descanso y rondas. La duración total se recalcula en vivo.
 
 Consejo: reserva una IP fija para la TV en el router para que la dirección no cambie.
 
@@ -133,15 +139,20 @@ tv/
 ├─ app.json                       orientación, cleartext, plugins
 ├─ eas.json                       perfil APK
 ├─ modules/tv-receiver/           módulo nativo: HTTP + persistencia + IP
+├─ modules/tv-audio/              módulo nativo: pitidos con ToneGenerator
 ├─ plugins/withAndroidTv.js       Leanback, banner, landscape, cleartext
 ├─ src/
 │  ├─ address.js                  formato de la dirección de la TV
 │  ├─ receiver.js                 puente JS → módulo nativo
 │  ├─ format.js                   fechas en español
 │  ├─ layout.js                   columnas + fuente adaptativa
+│  ├─ timer.js                    lógica pura del temporizador Tabata
+│  ├─ audio.js                    puente JS → audio nativo (con fallback silencioso)
 │  ├─ theme.js                    paleta Victory Box
 │  └─ components/
 │     ├─ WodBoard.js              pizarra sin scroll
+│     ├─ TabataTimerWidget.js     widget flotante del temporizador
+│     ├─ TabataSettingsModal.js   configuración D-Pad del temporizador
 │     └─ SettingsOverlay.js       menú D-Pad
 ├─ assets/
 │  ├─ icon.png

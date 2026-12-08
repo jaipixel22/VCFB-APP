@@ -13,6 +13,7 @@ import * as NavigationBar from "expo-navigation-bar";
 import { StatusBar as ExpoStatusBar } from "expo-status-bar";
 import { WodBoard } from "./src/components/WodBoard.js";
 import { SettingsOverlay } from "./src/components/SettingsOverlay.js";
+import { TabataTimerWidget } from "./src/components/TabataTimerWidget.js";
 import {
   DEFAULT_PORT,
   clearLatestWod,
@@ -173,6 +174,7 @@ export default function App() {
         onOpenSettings={() => setSettingsOpen(true)}
         onClearWod={clearWod}
       />
+      <TabataTimerWidget />
       <SettingsOverlay
         visible={settingsOpen}
         address={receiver.address}

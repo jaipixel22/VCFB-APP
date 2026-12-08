@@ -1,0 +1,503 @@
+import React, { useCallback, useEffect, useRef, useState } from "react";
+import {
+  Pressable,
+  StyleSheet,
+  Text,
+  View,
+  useWindowDimensions,
+} from "react-native";
+import { colors } from "../theme.js";
+import { TabataSettingsModal } from "./TabataSettingsModal.js";
+import {
+  playCountdownBeep,
+  playFinishTone,
+  playPhaseTone,
+  stopAudio,
+} from "../audio.js";
+
+const {
+  DEFAULT_TIMER_CONFIG,
+  PHASE_LABELS,
+  advanceTimer,
+  createInitialState,
+  formatClock,
+  normalizeConfig,
+  phaseDuration,
+} = require("../timer.js");
+
+const WORK_RED = "#FF1E1E";
+const TICK_MS = 200;
+
+function clamp(value, min, max) {
+  return Math.min(max, Math.max(min, value));
+}
+
+function phasePalette(phase) {
+  if (phase === "work") {
+    return {
+      time: WORK_RED,
+      badgeBg: WORK_RED,
+      badgeBorder: WORK_RED,
+      badgeText: "#FFFFFF",
+    };
+  }
+
+  if (phase === "rest") {
+    return {
+      time: "#FFFFFF",
+      badgeBg: "#FFFFFF",
+      badgeBorder: "#FFFFFF",
+      badgeText: "#0A0A0A",
+    };
+  }
+
+  if (phase === "done") {
+    return {
+      time: WORK_RED,
+      badgeBg: WORK_RED,
+      badgeBorder: WORK_RED,
+      badgeText: "#FFFFFF",
+    };
+  }
+
+  return {
+    time: "#E5E5E5",
+    badgeBg: "rgba(255, 255, 255, 0.12)",
+    badgeBorder: "rgba(255, 255, 255, 0.32)",
+    badgeText: "#E5E5E5",
+  };
+}
+
+function WidgetButton({ label, accessibilityLabel, onPress, primary, height }) {
+  const [focused, setFocused] = useState(false);
+
+  return (
+    <Pressable
+      accessibilityRole="button"
+      accessibilityLabel={accessibilityLabel}
+      focusable
+      onPress={onPress}
+      onFocus={() => setFocused(true)}
+      onBlur={() => setFocused(false)}
+      style={[
+        styles.controlButton,
+        { height },
+        primary && styles.controlButtonPrimary,
+        focused && (primary ? styles.controlButtonPrimaryFocused : styles.controlButtonFocused),
+      ]}
+    >
+      <Text
+        style={[styles.controlButtonText, primary && styles.controlButtonTextPrimary]}
+        allowFontScaling={false}
+      >
+        {label}
+      </Text>
+    </Pressable>
+  );
+}
+
+function GearButton({ onPress, size }) {
+  const [focused, setFocused] = useState(false);
+
+  return (
+    <Pressable
+      accessibilityRole="button"
+      accessibilityLabel="Configurar el temporizador Tabata"
+      focusable
+      onPress={onPress}
+      onFocus={() => setFocused(true)}
+      onBlur={() => setFocused(false)}
+      style={[
+        styles.gearButton,
+        {
+          width: size,
+          height: size,
+          borderRadius: Math.round(size * 0.28),
+        },
+        focused && styles.gearButtonFocused,
+      ]}
+    >
+      <Text style={[styles.gearButtonText, { fontSize: Math.round(size * 0.52) }]} allowFontScaling={false}>
+        ⚙
+      </Text>
+    </Pressable>
+  );
+}
+
+export function TabataTimerWidget() {
+  const { width, height } = useWindowDimensions();
+
+  const [config, setConfig] = useState(DEFAULT_TIMER_CONFIG);
+  const [timer, setTimer] = useState(() => createInitialState(DEFAULT_TIMER_CONFIG));
+  const [settingsOpen, setSettingsOpen] = useState(false);
+
+  const configRef = useRef(config);
+  const timerRef = useRef(timer);
+  const deadlineRef = useRef(null);
+  const lastBeepSecondRef = useRef(null);
+
+  useEffect(() => {
+    configRef.current = config;
+  }, [config]);
+
+  const commit = useCallback((next) => {
+    timerRef.current = next;
+    setTimer(next);
+  }, []);
+
+  useEffect(() => () => stopAudio(), []);
+
+  useEffect(() => {
+    if (!timer.running) {
+      deadlineRef.current = null;
+      return undefined;
+    }
+
+    if (deadlineRef.current == null) {
+      deadlineRef.current = Date.now() + timer.remaining * 1000;
+    }
+
+    let cancelled = false;
+
+    const tick = () => {
+      if (cancelled) return;
+
+      const current = timerRef.current;
+      if (!current.running) return;
+
+      const activeConfig = configRef.current;
+      let deadline = deadlineRef.current;
+
+      if (deadline == null) {
+        deadline = Date.now() + current.remaining * 1000;
+        deadlineRef.current = deadline;
+      }
+
+      const now = Date.now();
+      const msLeft = deadline - now;
+
+      if (msLeft > 0) {
+        const remaining = Math.max(1, Math.ceil(msLeft / 1000));
+
+        if (remaining !== current.remaining) {
+          if (
+            remaining <= 3 &&
+            remaining >= 1 &&
+            lastBeepSecondRef.current !== remaining
+          ) {
+            lastBeepSecondRef.current = remaining;
+            playCountdownBeep();
+          }
+          commit({ ...current, remaining });
+        }
+        return;
+      }
+
+      // El intervalo terminó. El while cubre el caso de que la TV haya estado
+      // bloqueada y hayan pasado varias fases de golpe.
+      let next = advanceTimer(current, activeConfig);
+      let boundary = deadline;
+      let nextDeadline = boundary + next.remaining * 1000;
+
+      while (next.phase !== "done" && nextDeadline <= now) {
+        boundary = nextDeadline;
+        next = advanceTimer(next, activeConfig);
+        nextDeadline = boundary + next.remaining * 1000;
+      }
+
+      lastBeepSecondRef.current = null;
+
+      if (next.phase === "done") {
+        deadlineRef.current = null;
+        commit({ ...next, running: false });
+        playFinishTone();
+        return;
+      }
+
+      deadlineRef.current = nextDeadline;
+      commit(next);
+      playPhaseTone();
+    };
+
+    tick();
+    const interval = setInterval(tick, TICK_MS);
+
+    return () => {
+      cancelled = true;
+      clearInterval(interval);
+    };
+  }, [timer.running, commit]);
+
+  const toggleRunning = useCallback(() => {
+    const current = timerRef.current;
+
+    if (current.phase === "done") {
+      lastBeepSecondRef.current = null;
+      deadlineRef.current = null;
+      commit({ ...createInitialState(configRef.current), running: true });
+      return;
+    }
+
+    deadlineRef.current = null;
+    commit({ ...current, running: !current.running });
+  }, [commit]);
+
+  const resetTimer = useCallback(() => {
+    lastBeepSecondRef.current = null;
+    deadlineRef.current = null;
+    commit(createInitialState(configRef.current));
+  }, [commit]);
+
+  const openSettings = useCallback(() => {
+    const current = timerRef.current;
+
+    if (current.running) {
+      deadlineRef.current = null;
+      commit({ ...current, running: false });
+    }
+    setSettingsOpen(true);
+  }, [commit]);
+
+  const applySettings = useCallback(
+    (nextConfig) => {
+      const target = normalizeConfig(nextConfig);
+      configRef.current = target;
+      setConfig(target);
+
+      lastBeepSecondRef.current = null;
+      deadlineRef.current = null;
+      commit(createInitialState(target));
+      setSettingsOpen(false);
+    },
+    [commit],
+  );
+
+  const closeSettings = useCallback(() => setSettingsOpen(false), []);
+
+  const palette = phasePalette(timer.phase);
+  const duration = phaseDuration(timer.phase, config);
+  const progress =
+    timer.phase === "done" || duration <= 0
+      ? timer.phase === "done"
+        ? 1
+        : 0
+      : clamp(1 - timer.remaining / duration, 0, 1);
+
+  const rounds = Math.max(1, config.rounds);
+  const currentRound = clamp(timer.round, 1, rounds);
+  const widgetWidth = clamp(Math.round(width * 0.235), 286, 380);
+  const timeFontSize = clamp(Math.round(width * 0.034), 42, 68);
+  const badgeFontSize = clamp(Math.round(width * 0.008), 11, 15);
+  const roundFontSize = clamp(Math.round(width * 0.008), 11, 15);
+  const gearSize = clamp(Math.round(height * 0.045), 34, 46);
+  const controlHeight = clamp(Math.round(height * 0.058), 42, 58);
+
+  return (
+    <View style={styles.root} pointerEvents="box-none">
+      <View style={[styles.widget, { width: widgetWidth }]}>
+        <View style={styles.topRow}>
+          <View
+            style={[
+              styles.badge,
+              {
+                backgroundColor: palette.badgeBg,
+                borderColor: palette.badgeBorder,
+              },
+            ]}
+          >
+            <Text
+              style={[
+                styles.badgeText,
+                { color: palette.badgeText, fontSize: badgeFontSize },
+              ]}
+              allowFontScaling={false}
+              numberOfLines={1}
+            >
+              {PHASE_LABELS[timer.phase] || "PREPARACIÓN"}
+            </Text>
+          </View>
+
+          <Text
+            style={[styles.rounds, { fontSize: roundFontSize }]}
+            allowFontScaling={false}
+            numberOfLines={1}
+            adjustsFontSizeToFit
+            minimumFontScale={0.7}
+          >
+            RONDA {currentRound} / {rounds}
+          </Text>
+
+          <GearButton size={gearSize} onPress={openSettings} />
+        </View>
+
+        <Text
+          style={[
+            styles.time,
+            {
+              color: palette.time,
+              fontSize: timeFontSize,
+              lineHeight: Math.round(timeFontSize * 1.02),
+            },
+          ]}
+          allowFontScaling={false}
+          numberOfLines={1}
+          adjustsFontSizeToFit
+          minimumFontScale={0.7}
+        >
+          {formatClock(timer.remaining)}
+        </Text>
+
+        <View style={styles.progressTrack}>
+          <View
+            style={[
+              styles.progressFill,
+              {
+                width: `${Math.round(progress * 100)}%`,
+                backgroundColor: palette.time,
+              },
+            ]}
+          />
+        </View>
+
+        <View style={styles.controls}>
+          <WidgetButton
+            label={timer.running ? "❚❚" : "▶"}
+            accessibilityLabel={
+              timer.running ? "Pausar el temporizador" : "Iniciar el temporizador"
+            }
+            onPress={toggleRunning}
+            primary
+            height={controlHeight}
+          />
+          <WidgetButton
+            label="↺"
+            accessibilityLabel="Reiniciar el temporizador"
+            onPress={resetTimer}
+            height={controlHeight}
+          />
+        </View>
+      </View>
+
+      <TabataSettingsModal
+        visible={settingsOpen}
+        config={config}
+        onApply={applySettings}
+        onCancel={closeSettings}
+      />
+    </View>
+  );
+}
+
+const styles = StyleSheet.create({
+  root: {
+    position: "absolute",
+    right: 24,
+    bottom: 24,
+    zIndex: 30,
+    elevation: 20,
+  },
+  widget: {
+    borderRadius: 18,
+    borderWidth: 1,
+    borderColor: "rgba(255, 255, 255, 0.16)",
+    backgroundColor: "rgba(10, 10, 10, 0.92)",
+    padding: 14,
+    gap: 10,
+    shadowColor: "#000000",
+    shadowOpacity: 0.55,
+    shadowRadius: 18,
+    shadowOffset: { width: 0, height: 10 },
+  },
+  topRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 8,
+  },
+  badge: {
+    minWidth: 0,
+    flexShrink: 1,
+    borderRadius: 8,
+    borderWidth: 1,
+    paddingHorizontal: 10,
+    paddingVertical: 5,
+  },
+  badgeText: {
+    fontWeight: "900",
+    letterSpacing: 1.2,
+  },
+  rounds: {
+    flex: 1,
+    minWidth: 0,
+    color: colors.muted,
+    fontWeight: "900",
+    letterSpacing: 0.8,
+    textAlign: "right",
+  },
+  gearButton: {
+    alignItems: "center",
+    justifyContent: "center",
+    backgroundColor: colors.surface,
+    borderWidth: 1,
+    borderColor: colors.border,
+  },
+  gearButtonFocused: {
+    borderWidth: 3,
+    borderColor: "#FFFFFF",
+    backgroundColor: colors.surfaceAlt,
+  },
+  gearButtonText: {
+    color: colors.text,
+    fontWeight: "900",
+  },
+  time: {
+    fontWeight: "900",
+    letterSpacing: 1,
+    textAlign: "center",
+    fontVariant: ["tabular-nums"],
+  },
+  progressTrack: {
+    height: 4,
+    borderRadius: 2,
+    backgroundColor: "rgba(255, 255, 255, 0.12)",
+    overflow: "hidden",
+  },
+  progressFill: {
+    height: "100%",
+    borderRadius: 2,
+  },
+  controls: {
+    flexDirection: "row",
+    gap: 10,
+  },
+  controlButton: {
+    flex: 1,
+    alignItems: "center",
+    justifyContent: "center",
+    borderRadius: 12,
+    borderWidth: 1,
+    borderColor: colors.border,
+    backgroundColor: colors.surface,
+  },
+  controlButtonPrimary: {
+    backgroundColor: colors.accent,
+    borderColor: colors.accent,
+  },
+  controlButtonFocused: {
+    borderWidth: 3,
+    borderColor: WORK_RED,
+    backgroundColor: colors.surfaceAlt,
+  },
+  controlButtonPrimaryFocused: {
+    borderWidth: 3,
+    borderColor: "#FFFFFF",
+    backgroundColor: WORK_RED,
+  },
+  controlButtonText: {
+    color: colors.text,
+    fontSize: 22,
+    fontWeight: "900",
+  },
+  controlButtonTextPrimary: {
+    color: "#FFFFFF",
+  },
+});
