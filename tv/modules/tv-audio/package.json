@@ -1,0 +1,7 @@
+{
+  "name": "tv-audio",
+  "version": "1.0.0",
+  "description": "Señales de audio nativas para el temporizador de VCFB TV.",
+  "main": "index.js",
+  "private": true
+}

@@ -1,0 +1,15 @@
+plugins {
+  id 'com.android.library'
+  id 'expo-module-gradle-plugin'
+}
+
+group = 'expo.modules.tvaudio'
+version = '1.0.0'
+
+android {
+  namespace "expo.modules.tvaudio"
+  defaultConfig {
+    versionCode 1
+    versionName "1.0.0"
+  }
+}
